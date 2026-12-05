@@ -20,7 +20,7 @@ The Brain generates prompts the way the original Ahamease app did, using your wh
 
 ### AI provider and key
 
-Open **Settings** (top right of the page, or the gear in the Brain). Pick any provider, paste a key, type any model name or press **Load models** for the live list, then **Test connection** and **Save**.
+Open **Settings** (top right of the page, or the gear in the Brain). Pick any provider, paste a key, the models available on that key load automatically into the Model list (or choose Other to type any model name), then **Test connection** and **Save**.
 
 Supported: Google Gemini, Anthropic Claude, OpenAI, OpenRouter (hundreds of models with one key), Groq, DeepSeek, Mistral, xAI Grok, Together AI, and any custom OpenAI-compatible endpoint (Ollama, LM Studio, vLLM, Azure and others).
 

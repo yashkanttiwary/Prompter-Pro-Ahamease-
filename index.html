@@ -220,13 +220,15 @@
         </span>
       </label>
 
-      <label class="modal-field">Model
+      <div class="modal-field">
+        <label for="aiModelSelect">Model</label>
         <span class="model-input">
-          <input id="aiModel" list="modelList" spellcheck="false" placeholder="Type any model name or load the list">
-          <button type="button" class="ghost small" id="loadModels">Load models</button>
+          <select id="aiModelSelect"></select>
+          <button type="button" class="ghost small" id="loadModels" title="Fetch the models this key can use">Refresh</button>
         </span>
-        <datalist id="modelList"></datalist>
-      </label>
+        <input id="aiModel" spellcheck="false" placeholder="Type the exact model name" hidden aria-label="Model name">
+        <p class="modal-hint" id="modelHint"></p>
+      </div>
 
       <div class="test-row">
         <button type="button" class="ghost small" id="testConn">Test connection</button>

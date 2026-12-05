@@ -184,19 +184,59 @@
     $('masterEdit').value = store.get(K.master, '') || masterDefault;
     $('showLogs').checked = store.get(K.logs, false);
     $('testResult').textContent = ''; $('testResult').className = 'test-result';
-    $('settingsModal').showModal(); (draft.keys[draft.provider] ? $('aiModel') : $('aiKey')).focus();
+    $('settingsModal').showModal(); (draft.keys[draft.provider] ? $('aiModelSelect') : $('aiKey')).focus();
+  }
+  function currentModel() { return $('aiModelSelect').value === '__other' ? $('aiModel').value.trim() : $('aiModelSelect').value; }
+  function renderModels(id, list, chosen, source) {
+    const uniq = [...new Set(list.filter(Boolean))];
+    const pick = chosen && uniq.includes(chosen) ? chosen : (PROVIDERS[id].models.find(m => uniq.includes(m)) || uniq[0] || '');
+    const other = chosen && !uniq.includes(chosen) && source !== 'fetched';
+    $('aiModelSelect').innerHTML = uniq.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('') + '<option value="__other">Other (type a model name)</option>';
+    $('aiModelSelect').value = other || !uniq.length ? '__other' : pick;
+    $('aiModel').hidden = $('aiModelSelect').value !== '__other';
+    $('aiModel').value = other ? chosen : (!uniq.length ? chosen || '' : '');
+    $('modelHint').textContent = source === 'fetched' ? `${uniq.length} models available on this key.`
+      : source === 'saved' ? `${uniq.length} models from your last check. Refresh to update.`
+      : uniq.length ? 'Suggested models. Paste your key to load the ones your key can use.' : 'Paste your key to load the models your key can use, or type a model name.';
+  }
+  $('aiModelSelect').addEventListener('change', () => { const o = $('aiModelSelect').value === '__other'; $('aiModel').hidden = !o; if (o) $('aiModel').focus(); });
+  let fetchTimer = 0, fetchSeq = 0;
+  function autoFetch(delay = 700) {
+    clearTimeout(fetchTimer);
+    const id = $('aiProvider').value, key = $('aiKey').value.trim();
+    const server = (serverInfo?.providers || []).some(x => x.id === id);
+    const ready = key.length >= 8 || id === 'openrouter' || (id === 'custom' && $('aiBase').value.trim()) || (server && !key);
+    if (!ready) return;
+    fetchTimer = setTimeout(() => loadModelList(true), delay);
+  }
+  async function loadModelList(auto) {
+    const id = $('aiProvider').value, seq = ++fetchSeq, btn = $('loadModels');
+    btn.disabled = true; btn.textContent = 'Loading…'; $('modelHint').textContent = 'Checking which models this key can use…';
+    try {
+      const list = await withDraft(() => fetchModels());
+      if (seq !== fetchSeq || $('aiProvider').value !== id) return;
+      const usable = list.filter(m => !/embed|tts|whisper|dall-e|image|audio|moderation|transcribe|realtime|vision-only|aqa|imagen|veo|lyria|rerank/i.test(m));
+      const final = usable.length ? usable : list;
+      draft.cache[id] = final;
+      renderModels(id, final, currentModel() || draft.models[id], 'fetched');
+      $('testResult').className = 'test-result ok'; $('testResult').textContent = 'Key works.';
+    } catch (e) {
+      if (seq !== fetchSeq) return;
+      $('modelHint').textContent = auto ? 'Could not load models yet. Check the key, or type a model name under Other.' : '';
+      $('testResult').className = 'test-result bad'; $('testResult').textContent = e.message;
+    } finally { if (seq === fetchSeq) { btn.disabled = false; btn.textContent = 'Refresh'; } }
   }
   function stash() {
     const id = $('aiProvider').dataset.cur; if (!id) return;
-    draft.keys[id] = $('aiKey').value.trim(); draft.models[id] = $('aiModel').value.trim();
+    draft.keys[id] = $('aiKey').value.trim(); draft.models[id] = currentModel();
     if (id === 'custom') draft.base = $('aiBase').value.trim();
   }
   function fillProvider() {
     const id = $('aiProvider').value, P = PROVIDERS[id];
     $('aiProvider').dataset.cur = id; draft.provider = id;
     $('aiKey').value = draft.keys[id] || ''; $('aiKey').type = 'password'; $('keyEye').setAttribute('aria-pressed', 'false');
-    $('aiModel').value = draft.models[id] || P.models[0] || '';
-    $('modelList').innerHTML = P.models.map(m => `<option value="${esc(m)}">`).join('');
+    draft.cache = draft.cache || {};
+    renderModels(id, draft.cache[id] || P.models, draft.models[id] || P.models[0] || '', draft.cache[id] ? 'saved' : 'default');
     $('baseField').hidden = id !== 'custom'; $('aiBase').value = draft.base || '';
     $('aiKey').placeholder = id === 'custom' ? 'API key (leave empty if your server needs none)' : 'Paste your API key';
     const server = (serverInfo?.providers || []).find(x => x.id === id);
@@ -205,10 +245,12 @@
       P.direct ? 'Requests go straight from your browser to the provider.' : 'This provider blocks direct browser calls, so requests pass through this site’s server, which forwards your key and does not store it.',
       server ? `The site owner has a server key for this provider, so a key is optional.` : ''
     ].filter(Boolean).join(' ');
-    $('testResult').textContent = ''; updateKeyState();
+    $('testResult').textContent = ''; updateKeyState(); autoFetch(50);
   }
   $('aiProvider').addEventListener('change', () => { stash(); fillProvider(); });
-  $('aiKey').addEventListener('input', updateKeyState); $('aiBase').addEventListener('input', updateKeyState);
+  $('aiKey').addEventListener('input', () => { updateKeyState(); autoFetch(); });
+  $('aiKey').addEventListener('paste', () => setTimeout(() => autoFetch(150), 0));
+  $('aiBase').addEventListener('input', () => { updateKeyState(); autoFetch(900); });
   $('keyEye').onclick = () => { const show = $('aiKey').type === 'password'; $('aiKey').type = show ? 'text' : 'password'; $('keyEye').setAttribute('aria-pressed', String(show)); $('keyEye').setAttribute('aria-label', show ? 'Hide key' : 'Show key'); };
   $('settingsCancel').onclick = () => $('settingsModal').close();
   $('settingsModal').addEventListener('click', e => { if (e.target === $('settingsModal')) $('settingsModal').close(); });
@@ -225,16 +267,7 @@
     stash(); const saved = store.get('ahamease-ai', null); saveCfg(draft);
     try { return await fn(); } finally { saved ? saveCfg(saved) : store.del('ahamease-ai'); }
   }
-  $('loadModels').onclick = async () => {
-    const btn = $('loadModels'); btn.disabled = true; btn.textContent = 'Loading…';
-    try {
-      const list = await withDraft(() => fetchModels());
-      $('modelList').innerHTML = list.map(m => `<option value="${esc(m)}">`).join('');
-      $('testResult').className = 'test-result ok'; $('testResult').textContent = `${list.length} models loaded. Click the model box to pick one, or type a name.`;
-      if (!$('aiModel').value && list[0]) $('aiModel').value = list[0];
-    } catch (e) { $('testResult').className = 'test-result bad'; $('testResult').textContent = e.message; }
-    finally { btn.disabled = false; btn.textContent = 'Load models'; }
-  };
+  $('loadModels').onclick = () => loadModelList(false);
   $('testConn').onclick = async () => {
     const btn = $('testConn'); btn.disabled = true; $('testResult').className = 'test-result'; $('testResult').textContent = 'Testing…';
     try {

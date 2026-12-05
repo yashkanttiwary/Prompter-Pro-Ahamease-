@@ -555,3 +555,8 @@ body.brain-thinking .mini-orb { animation-duration: 1.2s; }
 .test-result.ok { color: hsl(150, 60%, 30%); }
 .test-result.bad { color: hsl(0, 65%, 45%); }
 .modal-card select { appearance: auto; }
+
+.model-input select { flex: 1; min-width: 0; padding: 9px 12px; background: rgba(255, 255, 255, .55); border: 1px solid hsl(214, 32%, 80%); border-radius: 9px; font: 14px var(--font-primary); color: var(--neutral-900); }
+#aiModel { margin-top: 6px; width: 100%; padding: 9px 12px; background: rgba(255, 255, 255, .55); border: 1px solid hsl(214, 32%, 80%); border-radius: 9px; font: 14px var(--font-primary); }
+.modal-field > label { font-size: 14px; font-weight: 500; color: hsl(217, 33%, 17%); }
+.modal-field .modal-hint { margin-top: 2px; }
