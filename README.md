@@ -9,14 +9,24 @@ The site uses the Ahamease design language from the earlier Ahamease prompt buil
 
 ## Ahamease Brain
 
-The Brain generates prompts the way the original Ahamease app did, using your whole library as its harness.
+The Brain writes prompts, system prompts and agent skills the way an expert prompt engineer would, in three stages:
 
-- **Core instruction:** your master brain prompt in `data/master-brain.txt` (editable per browser in Settings).
-- **Harness:** for each request it finds the closest library prompts, adds their Elevated text, the category standard and the full library index, then appends a short runtime adapter (no fake tools, output markers, mode).
-- **Modes:** Build with AI (adaptive inquiry: asks 1 to 3 questions first) and Direct Prompt (generates straight away).
-- **Clean output:** visitors see only the extracted prompt (`BEGIN_FINAL_OUTPUT`); confidence scores, assumptions, decision logs and scans are hidden. The owner can show them for their own browser in Settings.
-- **Composer:** attach text files, Fix & Complete, voice input, suggestions, New Chat; save any generated prompt to "My generated" in the library.
-- **Adapt with Brain:** from any prompt in the library, tailor it to a new task.
+1. **Plan:** the model reads the request, the conversation, the whole library catalog and the skill index, then chooses 1 to 3 expert skills, up to 5 reference prompts (with the specific pattern to borrow from each), the structure level, the techniques to apply, and whether to ask clarifying questions first (Build with AI mode).
+2. **Draft:** your master brain prompt (`data/master-brain.txt`) plus the chosen skills in full, the reference prompts' Elevated text and the plan.
+3. **Critique and refine (Deep quality):** a separate pass judges the draft against every chosen skill's quality bar, adds missing expert techniques, removes filler and over-structure, and returns the final version.
+
+Visitors see only the final prompt. "How the Brain built this" (collapsed) shows the skills, references, techniques and review improvements. Internal logs stay hidden unless turned on in Settings.
+
+### Expert skills (`data/skills/`)
+
+Core prompt architecture (always used), image generation and editing, AI video and motion, performance advertising creative, campaign strategy and production, video scriptwriting (incl. Hinglish), copywriting and brand voice, creative writing, software engineering and coding agents, research and fact-checking, teaching and tutoring, decisions and forecasting, data analysis and dashboards, system prompts for assistants and agents, and skill authoring. They are browsable in the library under **Brain skills**. To add or edit a skill, change the Markdown file and run `python3 -I tools/skills_index.py data/skills`.
+
+### Output and quality
+
+- **Prompt / Skill toggle:** Skill produces a complete SKILL.md you can give to an AI agent (Claude Skills, Custom GPT, Gemini Gem).
+- **Quality (Settings):** Deep uses three model calls (plan, draft, review); Fast uses two (plan, draft).
+- Modes: Build with AI (may ask up to 3 questions first) and Direct Prompt (builds straight away).
+- Composer: attach text files, Fix & Complete, voice input, suggestions; save results to "My generated"; Adapt with Brain from any library prompt.
 
 ### AI provider and key
 

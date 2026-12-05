@@ -572,3 +572,30 @@ body.intro .hero .composer:not([hidden]) { animation: slide-up-fade-in .6s .6s b
 .model-chip { max-width: 100%; text-align: left; }
 .model-chip b { word-break: break-all; }
 .fallback-note { font-size: 12.5px; color: hsl(35, 70%, 32%); background: hsla(40, 95%, 90%, .6); border-radius: 8px; padding: 6px 10px; }
+
+/* ---------- Brain pipeline UI ---------- */
+.kind-toggle { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: rgba(255, 255, 255, .7); border: 1px solid hsla(240, 10%, 80%, .5); box-shadow: var(--shadow-sm); }
+.kind-toggle button { padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 500; color: hsl(240, 6%, 46%); transition: all .2s; }
+.kind-toggle button[aria-checked="true"] { background: var(--neutral-800); color: var(--white); }
+.kind-toggle button:disabled { opacity: .6; cursor: not-allowed; }
+.tools-left .kind-toggle { box-shadow: none; }
+.stages { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.stages li { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--neutral-500); transition: color .3s; }
+.stages li.active { color: var(--neutral-900); font-weight: 500; }
+.stages li.done { color: hsl(150, 50%, 32%); }
+.stage-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid hsl(240, 10%, 84%); flex: none; position: relative; transition: all .3s; }
+.stages li.active .stage-dot { border-color: hsl(240, 10%, 86%); border-top-color: var(--primary); animation: spin .8s linear infinite; }
+.stages li.done .stage-dot { border-color: hsl(150, 50%, 40%); background: hsl(150, 50%, 40%); }
+.stages li.done .stage-dot::after { content: ''; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.msg:not(.streaming) .stages { display: none; }
+.plan-chips { display: flex; flex-wrap: wrap; gap: 6px; animation: slide-up-fade-in .4s both; }
+.pchip { font-size: 12px; padding: 3px 10px; border-radius: 999px; text-decoration: none; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.pchip.skill { background: hsla(280, 70%, 60%, .12); color: var(--primary-ink); }
+.pchip.ref { background: hsla(200, 80%, 55%, .12); color: hsl(200, 70%, 30%); }
+.pchip.ref:hover { text-decoration: underline; }
+.how { border-top: 1px solid hsla(240, 10%, 80%, .7); padding-top: 10px; font-size: 13.5px; color: var(--neutral-700); }
+.how summary { cursor: pointer; font-weight: 600; color: var(--neutral-800); }
+.how p, .how ul { margin: 8px 0 0; }
+.how ul { padding-left: 18px; }
+.how a { color: var(--primary-ink); }
+@media (max-width: 640px) { .tools-left .kind-toggle { display: none; } }

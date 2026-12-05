@@ -58,6 +58,10 @@
           <button type="button" role="radio" data-mode="now" aria-checked="false" title="Send your input straight to the Brain for a single-shot prompt"><svg viewBox="0 0 24 24"><path d="M9 21h6M10 17.5h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.4 1.1 2.2v1.5h5V16c0-.8.5-1.7 1.1-2.2A6 6 0 0 0 12 3z"/></svg>Direct Prompt</button>
           <button type="button" role="radio" data-mode="ask" aria-checked="true" title="Talk it through: the Brain asks 1 to 3 questions, then builds the prompt with you"><svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M8 4h8M9 14h.01M15 14h.01"/></svg>Build with AI</button>
         </div>
+        <div class="kind-toggle" role="radiogroup" aria-label="Output">
+          <button type="button" role="radio" data-kind="prompt" aria-checked="true" title="Generate a copy-ready prompt">Prompt</button>
+          <button type="button" role="radio" data-kind="skill" aria-checked="false" title="Generate a SKILL.md you can hand to an AI agent (Claude Skills, Custom GPT, Gem)">Skill</button>
+        </div>
         <button class="model-chip" id="modelChip" type="button"></button>
       </div>
       <div class="chips" id="ideaChips" aria-label="Ideas to try with the Brain"></div>
@@ -188,6 +192,10 @@
             <div class="tools-left">
               <label class="round-btn" for="brainFile" title="Attach text files (.txt, .md, .csv, .json)" aria-label="Attach text files"><svg viewBox="0 0 24 24"><path d="m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/></svg></label>
               <input id="brainFile" type="file" multiple accept=".txt,.md,.markdown,.csv,.json,.html,.xml,.yaml,.yml,text/*" hidden>
+              <div class="kind-toggle" role="radiogroup" aria-label="Output">
+                <button type="button" role="radio" data-kind="prompt" aria-checked="true" title="Generate a copy-ready prompt">Prompt</button>
+                <button type="button" role="radio" data-kind="skill" aria-checked="false" title="Generate a SKILL.md you can hand to an AI agent (Claude Skills, Custom GPT, Gem)">Skill</button>
+              </div>
               <div class="fix-wrap" id="fixWrap">
                 <button type="button" class="typing-orb" id="fixBtn" aria-label="Fix and complete my text"></button>
                 <span>Fix &amp; Complete</span>
@@ -235,6 +243,13 @@
         <input id="aiModel" spellcheck="false" placeholder="Type the exact model name" hidden aria-label="Model name">
         <p class="modal-hint" id="modelHint"></p>
       </div>
+
+      <label class="modal-field">Quality
+        <select id="aiQuality">
+          <option value="deep">Deep: plan, draft, then critique and refine (best results, 3 model calls)</option>
+          <option value="fast">Fast: plan and draft (2 model calls)</option>
+        </select>
+      </label>
 
       <div class="test-row">
         <button type="button" class="ghost small" id="testConn">Test connection</button>
