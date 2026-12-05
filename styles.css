@@ -599,3 +599,27 @@ body.intro .hero .composer:not([hidden]) { animation: slide-up-fade-in .6s .6s b
 .how ul { padding-left: 18px; }
 .how a { color: var(--primary-ink); }
 @media (max-width: 640px) { .tools-left .kind-toggle { display: none; } }
+.reset-health { justify-self: start; border: 1px solid hsl(214, 32%, 82%); background: var(--white); }
+
+/* ---------- in-chat model picker ---------- */
+.chat-footer { position: relative; }
+.model-pick { display: inline-flex; align-items: center; gap: 7px; max-width: 220px; height: 34px; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--neutral-700); background: rgba(255, 255, 255, .7); border: 1px solid hsla(240, 10%, 80%, .6); transition: background .2s; }
+.model-pick:hover { background: var(--white); }
+.model-pick span:not(.key-dot) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-pick svg { width: 14px; height: 14px; flex: none; }
+.model-menu { position: absolute; right: max(16px, calc(50% - 384px)); bottom: calc(100% - 14px); width: min(360px, calc(100vw - 32px)); max-height: min(60vh, 460px); overflow-y: auto; z-index: 20;
+  background: rgba(255, 255, 255, .92); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border: 1px solid hsla(240, 10%, 80%, .6); border-radius: 14px; box-shadow: 0 18px 40px rgba(31, 38, 135, .18); padding: 8px; animation: slide-in-bottom .2s ease-out both; }
+.mm-group + .mm-group { border-top: 1px solid hsla(240, 10%, 85%, .8); margin-top: 6px; padding-top: 6px; }
+.mm-provider { font-size: 12px; font-weight: 600; color: var(--neutral-500); padding: 4px 8px; }
+.mm-item { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; font-size: 14px; color: var(--neutral-800); text-align: left; }
+.mm-item:hover, .mm-item:focus-visible { background: var(--primary-soft); outline: none; }
+.mm-item[aria-selected="true"] { background: hsla(280, 70%, 60%, .14); color: var(--primary-ink); font-weight: 600; }
+.mm-item small { font-size: 11.5px; color: var(--neutral-500); font-weight: 400; white-space: nowrap; }
+.mm-item.paused span { color: var(--neutral-500); }
+.mm-item.paused small { color: hsl(35, 70%, 38%); }
+.mm-settings { width: 100%; margin-top: 6px; padding: 9px 10px; border-radius: 9px; font-size: 13.5px; font-weight: 500; color: var(--primary-ink); text-align: left; }
+.mm-settings:hover { background: var(--primary-soft); }
+.mm-loading { padding: 10px; font-size: 13px; color: var(--neutral-500); }
+.err-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.small-primary { min-height: 34px; padding: 6px 14px; font-size: 14px; }
+@media (max-width: 640px) { .model-pick { max-width: 140px; } }

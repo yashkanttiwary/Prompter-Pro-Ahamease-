@@ -205,13 +205,16 @@
     const uniq = [...new Set(list.filter(Boolean))];
     const pick = chosen && uniq.includes(chosen) ? chosen : (PROVIDERS[id].models.find(m => uniq.includes(m)) || uniq[0] || '');
     const other = chosen && !uniq.includes(chosen) && source !== 'fetched';
-    $('aiModelSelect').innerHTML = uniq.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('') + '<option value="__other">Other (type a model name)</option>';
+    const tag = m => { const h = healthOf(id, m); return h ? ` (${h.reason}${h.until - Date.now() < 48 * 3600e3 ? ', retry in ' + fmtWait(h.until - Date.now()) : ''})` : ''; };
+    $('aiModelSelect').innerHTML = uniq.map(m => `<option value="${esc(m)}">${esc(m + tag(m))}</option>`).join('') + '<option value="__other">Other (type a model name)</option>';
     $('aiModelSelect').value = other || !uniq.length ? '__other' : pick;
     $('aiModel').hidden = $('aiModelSelect').value !== '__other';
     $('aiModel').value = other ? chosen : (!uniq.length ? chosen || '' : '');
-    $('modelHint').textContent = source === 'fetched' ? `${uniq.length} models available on this key.`
+    const paused = uniq.filter(m => blocked(id, m)).length;
+    $('resetHealth').hidden = !paused;
+    $('modelHint').textContent = (paused ? `${paused} paused after quota or availability errors; the Brain skips them automatically. ` : '') + (source === 'fetched' ? `${uniq.length} models available on this key.`
       : source === 'saved' ? `${uniq.length} models from your last check. Refresh to update.`
-      : uniq.length ? 'Suggested models. Paste your key to load the ones your key can use.' : 'Paste your key to load the models your key can use, or type a model name.';
+      : uniq.length ? 'Suggested models. Paste your key to load the ones your key can use.' : 'Paste your key to load the models your key can use, or type a model name.');
   }
   $('aiModelSelect').addEventListener('change', () => { const o = $('aiModelSelect').value === '__other'; $('aiModel').hidden = !o; if (o) $('aiModel').focus(); });
   let fetchTimer = 0, fetchSeq = 0;
@@ -283,6 +286,7 @@
     try { return await fn(); } finally { saved ? saveCfg(saved) : store.del('ahamease-ai'); }
   }
   $('loadModels').onclick = () => loadModelList(false);
+  $('resetHealth').onclick = () => { store.del(HEALTH_KEY); const id = $('aiProvider').value; renderModels(id, draft.cache?.[id] || PROVIDERS[id].models, currentModel(), 'saved'); AHA.notify('Model status reset. Paused models will be tried again.'); };
   $('testConn').onclick = async () => {
     const btn = $('testConn'); btn.disabled = true; $('testResult').className = 'test-result'; $('testResult').textContent = 'Testing…';
     try {
@@ -300,6 +304,7 @@
   }
   function refreshStatus() {
     const a = active(), ready = canUse(a);
+    if ($('modelPick')) setTimeout(updatePick, 0);
     $('keyDot').classList.toggle('ready', ready);
     $('modelChip').innerHTML = ready
       ? `<span class="key-dot ready" aria-hidden="true"></span><span>Using <b>${esc(a.model || 'default model')}</b> on ${esc(a.P.label.split(' (')[0])}. Change</span>`
@@ -536,12 +541,16 @@ ${skills}`;
     const sk = plan.skills.map(id => (skillIndex.find(s => s.id === id) || {}).name || id);
     return `<div class="plan-chips">${sk.map(n => `<span class="pchip skill">${esc(n)}</span>`).join('')}${plan.references.map(r => `<a class="pchip ref" href="#p=${r.id}" data-ref="${r.id}" title="${esc(r.why || '')}">${esc(AHA.byId.get(r.id).title)}</a>`).join('')}</div>`;
   }
-  async function send(text) {
+  let lastFailed = null;
+  async function send(text, retryFiles) {
     if (busy) return;
-    if (!window.AHA) { document.addEventListener('aha:ready', () => send(text), { once: true }); return; }
-    const files = attachments.splice(0); renderAttachments();
-    const shown = esc(text).replace(/\n/g, '<br>') + (files.length ? `<span class="sent-files">${files.map(f => `<span class="file-chip">${esc(f.name)}</span>`).join('')}</span>` : '');
-    bubble('user', `<p>${shown}</p>`); renderLanding();
+    if (!window.AHA) { document.addEventListener('aha:ready', () => send(text, retryFiles), { once: true }); return; }
+    const files = retryFiles || attachments.splice(0); renderAttachments();
+    if (!retryFiles) {
+      const shown = esc(text).replace(/\n/g, '<br>') + (files.length ? `<span class="sent-files">${files.map(f => `<span class="file-chip">${esc(f.name)}</span>`).join('')}</span>` : '');
+      bubble('user', `<p>${shown}</p>`); renderLanding();
+    }
+    lastFailed = null;
     if (!await hasKey()) { needKey(); return; }
     busy = true; setThinking(true);
     const deep = store.get('ahamease-quality', 'deep') === 'deep';
@@ -577,17 +586,51 @@ ${skills}`;
       }
       history.push({ role: 'model', parts: [{ text: final }] });
       renderFinal(el, final, plan, changes);
-      if (lastUsed && lastUsed.used !== lastUsed.requested) body().insertAdjacentHTML('beforeend', `<p class="note fallback-note">${esc(lastUsed.requested)} was unavailable, so this answer used <b>${esc(lastUsed.used)}</b>. Your chosen model will be tried again in a few minutes.</p>`);
+      if (lastUsed && (lastUsed.used !== lastUsed.requested || lastUsed.switchedProvider)) body().insertAdjacentHTML('beforeend', `<p class="note fallback-note">${esc(lastUsed.requested)} was unavailable, so this answer used <b>${esc(lastUsed.used)}</b>${lastUsed.switchedProvider ? ` on ${esc(lastUsed.provider)}` : ''}. The Brain keeps skipping unavailable models until they reset.</p>`);
     } catch (err) {
       if (pushed) history.pop();
       if (err.name === 'AbortError') el.remove();
-      else { el.classList.remove('streaming'); el.classList.add('error'); body().innerHTML = `<p>${esc(err.message || 'Something went wrong.')}</p>${/key|403/i.test(err.message) ? '<p><button class="ghost small" type="button" data-open-settings>Open settings</button></p>' : ''}`; }
-    } finally { busy = false; setThinking(false); controller = null; updateComposer(); }
+      else {
+        lastFailed = { text, files };
+        el.classList.remove('streaming'); el.classList.add('error');
+        body().innerHTML = `<p>${esc(err.friendly ? err.message : cleanError(err.message || 'Something went wrong.'))}</p>
+          <div class="err-actions"><button class="primary small-primary" type="button" data-retry>Retry</button><button class="ghost small" type="button" data-change-model>Change model</button>${err.friendly || /key|403|quota/i.test(err.message) ? '<button class="ghost small" type="button" data-open-settings>Open settings</button>' : ''}</div>`;
+      }
+    } finally { busy = false; setThinking(false); controller = null; updateComposer(); updatePick(); }
+  }
+  function cleanError(m) {
+    // turn long provider dumps into one readable sentence
+    if (m.length < 260) return m;
+    const first = m.split(/(?<=\.)\s|\n|\s\*\s/)[0];
+    return first.length > 30 ? first + ' (details hidden)' : m.slice(0, 240) + '…';
   }
   const bullets = t => t.split('\n').map(x => x.replace(/^\s*([-*•]|\d+[.)])\s*/, '').trim()).filter(Boolean);
 
   /* ---------- auto-fallback to the next best model ---------- */
-  const busyUntil = {};   // model -> timestamp; skip busy models for 10 minutes this session
+  /* model health: remembered per browser so the Brain stops calling models the key cannot use */
+  const HEALTH_KEY = 'ahamease-model-health';
+  function healthAll() { const h = store.get(HEALTH_KEY, {}); const now = Date.now(); let changed = false; for (const k in h) if (!(h[k].until > now)) { delete h[k]; changed = true; } if (changed) store.set(HEALTH_KEY, h); return h; }
+  function healthOf(pid, m) { return healthAll()[`${pid}:${m}`] || null; }
+  function blocked(pid, m) { const h = healthOf(pid, m); return Boolean(h && h.until > Date.now()); }
+  function mark(pid, m, reason, ms) { const h = healthAll(); h[`${pid}:${m}`] = { reason, until: Date.now() + ms }; store.set(HEALTH_KEY, h); }
+  function parseRetry(msg) {
+    const m = String(msg).match(/retry in\s+(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:([\d.]+)s)?/i);
+    if (!m || (!m[1] && !m[2] && !m[3])) return 0;
+    return ((+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (parseFloat(m[3]) || 0)) * 1000;
+  }
+  function classify(e) {
+    const msg = String(e.message || ''), st = e.status;
+    if (/limit:\s*0\b/i.test(msg) && /free.?tier|quota/i.test(msg)) return { reason: 'not on your plan', ms: 24 * 3600e3, kind: 'plan' };
+    if (/quota|exceeded your current quota|resource.?exhausted|billing/i.test(msg) || (st === 429 && /per day|daily/i.test(msg))) {
+      const r = parseRetry(msg); const daily = /per day|daily/i.test(msg);
+      return { reason: daily ? 'daily quota used up' : 'quota reached', ms: Math.max(r, daily ? 3600e3 : 60e3), kind: 'quota', retryMs: r };
+    }
+    if (st === 429 || /rate.?limit|too many requests/i.test(msg)) return { reason: 'rate limited', ms: Math.max(parseRetry(msg), 60e3), kind: 'rate' };
+    if (/high demand|overload|unavailable|capacity|temporar/i.test(msg) || [500, 502, 503, 504, 529].includes(st)) return { reason: 'busy', ms: 10 * 60e3, kind: 'busy' };
+    if (st === 404 || /not found|does not exist|deprecated|no longer/i.test(msg)) return { reason: 'not available on this key', ms: 7 * 24 * 3600e3, kind: 'missing' };
+    return null;
+  }
+  function fmtWait(ms) { const t = Math.max(1, Math.round(ms / 60e3)), h = Math.floor(t / 60), m = t % 60; return h ? `${h}h ${m}m` : `${t} min`; }
   let lastUsed = null;
   const NOT_CHAT = /(embed|tts|image|imagen|veo|lyria|live|audio|aqa|learnlm|robotics|computer-use|native|transcri|moderation|whisper|dall-e|realtime|guard|rerank|codex|search-preview|-001$)/i;
   function isChatModel(providerId, m) {
@@ -621,36 +664,75 @@ ${skills}`;
   async function candidates(a) {
     const c = cfg(); let list = (c.cache || {})[a.id];
     if (!list || !list.length) {
-      try { list = await Promise.race([fetchModels(), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 6000))]); c.cache = c.cache || {}; c.cache[a.id] = list; saveCfg(c); }
+      try { list = await Promise.race([fetchModels(a), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 6000))]); c.cache = c.cache || {}; c.cache[a.id] = list; saveCfg(c); }
       catch { list = []; }
     }
     return [...new Set([...a.P.models, ...list])].filter(m => isChatModel(a.id, m) && modelScore(m) >= 0).sort((x, y) => modelScore(y) - modelScore(x));
   }
+  function otherProviders(currentId) {
+    const c = cfg(), out = [];
+    for (const id of Object.keys(PROVIDERS)) {
+      if (id === currentId) continue;
+      const P = PROVIDERS[id], key = c.keys[id] || '', server = (serverInfo?.providers || []).find(x => x.id === id);
+      const base = id === 'custom' ? (c.base || '').replace(/\/+$/, '') : P.base;
+      if (key || (id === 'custom' && base) || server) out.push({ id, P, key, base, model: c.models[id] || server?.model || P.models[0] || '' });
+    }
+    return out;
+  }
   async function stream(system, contents, onText, opts = {}) {
     controller = new AbortController();
-    const a = active();
+    const first = active();
     const messages = contents.map(c => ({ role: c.role === 'model' ? 'assistant' : 'user', content: c.parts[0].text }));
-    const tried = [];
-    let model = a.model;
-    if (!opts.noFallback && busyUntil[model] > Date.now()) {
-      const alt = (await candidates(a)).find(m => m !== model && !(busyUntil[m] > Date.now()));
-      if (alt) { opts.onSwitch?.(model, alt, 'was busy a moment ago'); model = alt; }
-    }
-    for (;;) {
-      tried.push(model);
-      try {
-        const text = await once({ ...a, model }, system, messages, onText);
-        lastUsed = { requested: a.model, used: model, provider: a.P.label.split(' (')[0] };
-        return text;
-      } catch (e) {
-        if (opts.noFallback || e.name === 'AbortError' || !retryable(e) || tried.length >= 4) throw e;
-        if (/high demand|overload|unavailable|capacity|429|503|529|exhausted|quota|rate/i.test(e.message + ' ' + e.status)) busyUntil[model] = Date.now() + 10 * 60 * 1000;
-        const next = (await candidates(a)).find(m => !tried.includes(m) && !(busyUntil[m] > Date.now()));
-        if (!next) throw e;
-        opts.onSwitch?.(model, next, /not found|does not exist|404/i.test(e.message + e.status) ? 'is not available on this key' : 'is busy right now');
-        model = next;
+    if (opts.noFallback) { const t = await once(first, system, messages, onText); lastUsed = { requested: first.model, used: first.model, provider: first.P.label.split(' (')[0] }; return t; }
+    const failures = [];
+    const providers = [first, ...otherProviders(first.id)];
+    for (let pi = 0; pi < providers.length; pi++) {
+      const a = providers[pi];
+      // try the chosen model first; only look up the model list if it is paused or fails
+      let healthy = a.model && !blocked(a.id, a.model) ? [a.model] : [];
+      let expanded = false;
+      const expand = async () => { if (expanded) return; expanded = true; const list = await candidates(a); for (const m of list) if (!healthy.includes(m) && !blocked(a.id, m)) healthy.push(m); };
+      if (!healthy.length) await expand();
+      if (pi > 0 && healthy.length) opts.onSwitch?.(`${providers[pi - 1].P.label.split(' (')[0]}`, `${a.P.label.split(' (')[0]} (${healthy[0]})`, 'has no working models right now');
+      let prev = null;
+      for (let mi = 0; mi < healthy.length && mi < 8; mi++) {
+        const model = healthy[mi];
+        if (blocked(a.id, model)) { if (mi === healthy.length - 1) await expand(); continue; }
+        if (prev) opts.onSwitch?.(prev.model, model, prev.why);
+        try {
+          const text = await once({ ...a, model }, system, messages, onText);
+          lastUsed = { requested: first.model, used: model, provider: a.P.label.split(' (')[0], switchedProvider: a.id !== first.id };
+          return text;
+        } catch (e) {
+          if (e.name === 'AbortError') throw e;
+          const c = classify(e);
+          if (!c && !retryable(e)) { if (pi === 0 && model === first.model) throw e; failures.push({ provider: a, model, e }); break; }
+          if (c) mark(a.id, model, c.reason, c.ms);
+          failures.push({ provider: a, model, e, c });
+          await expand();
+          prev = { model, why: c ? (c.kind === 'plan' ? 'is not included in your plan' : c.kind === 'quota' ? 'has used up its quota' : c.kind === 'missing' ? 'is not available on this key' : 'is busy right now') : 'failed' };
+        }
       }
     }
+    throw summarize(failures, first);
+  }
+  function summarize(failures, first) {
+    const quota = failures.filter(f => f.c && ['plan', 'quota', 'rate'].includes(f.c.kind));
+    if (!failures.length) {
+      const h = healthAll(), soon = Object.values(h).filter(x => x.until > Date.now()).sort((x, y) => x.until - y.until)[0];
+      return Object.assign(new Error(`Every model on your ${first.P.label.split(' (')[0]} key is paused after recent quota or availability errors${soon ? `; the first one frees up in about ${fmtWait(soon.until - Date.now())}` : ''}. Add another provider's key in Settings to keep going now, or clear the pause list there.`), { friendly: true });
+    }
+    if (quota.length) {
+      const plan = [...new Set(quota.filter(f => f.c.kind === 'plan').map(f => f.model))];
+      const daily = quota.filter(f => f.c.kind !== 'plan');
+      const waits = daily.map(f => f.c.retryMs || f.c.ms).filter(Boolean).sort((x, y) => x - y);
+      const parts = [];
+      if (plan.length) parts.push(`${plan.slice(0, 4).join(', ')} ${plan.length > 1 ? 'are' : 'is'} not included in this key's free tier`);
+      if (daily.length) parts.push(`${[...new Set(daily.map(f => f.model))].slice(0, 4).join(', ')} ${daily.length > 1 ? 'have' : 'has'} used up the free quota${waits[0] ? ` (earliest reset in about ${fmtWait(waits[0])})` : ''}`);
+      return Object.assign(new Error(`No model on this key can answer right now: ${parts.join('; ')}. To keep going now, add a key from another provider in Settings (OpenRouter and Groq offer free models), or enable billing on your Google AI Studio key.`), { friendly: true });
+    }
+    const last = failures[failures.length - 1].e;
+    return last;
   }
   async function once(a, system, messages, onText) {
     const serverHas = (serverInfo?.providers || []).some(x => x.id === a.id);
@@ -740,8 +822,7 @@ ${skills}`;
     if (!res.ok || !res.body) throw await failMsg(res, a.P.label.split(' (')[0]);
     return readSSE(res, j => j.t || '', onText);
   }
-  async function fetchModels() {
-    const a = active();
+  async function fetchModels(a = active()) {
     const direct = async () => {
       if (a.P.kind === 'gemini') {
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(a.key)}`);
@@ -879,6 +960,9 @@ ${skills}`;
   function scrollThread() { const m = $('chatMain'); m.scrollTo({ top: m.scrollHeight, behavior: reduce ? 'auto' : 'smooth' }); }
   $('thread').addEventListener('click', e => {
     if (e.target.closest('[data-open-settings]')) openSettings();
+    if (e.target.closest('[data-change-model]')) { e.stopPropagation(); openModelMenu(); }
+    const rt = e.target.closest('[data-retry]');
+    if (rt && lastFailed && !busy) { const f = lastFailed; rt.closest('.msg').remove(); send(f.text, f.files); }
     const ref = e.target.closest('.generating ~ .drew [data-ref], .streaming [data-ref]');
     if (ref) { e.preventDefault(); closeStudio(); AHA.openPrompt(AHA.byId.get(ref.dataset.ref)); }
   });
@@ -889,6 +973,54 @@ ${skills}`;
     for (const b of document.querySelectorAll('.mode-toggle [data-mode], .kind-toggle [data-kind]')) b.disabled = on;
     updateComposer();
   }
+
+  /* ---------- in-chat model picker ---------- */
+  function shortProvider(P) { return P.label.split(' (')[0]; }
+  function updatePick() {
+    const a = active(), ok = canUse(a);
+    $('modelPickLabel').textContent = ok ? (a.model || 'default') : 'Choose a model';
+    $('modelPick').title = ok ? `${shortProvider(a.P)}: ${a.model}. Click to switch model.` : 'Add a key to start';
+    $('modelPick').querySelector('.key-dot').classList.toggle('ready', ok && !blocked(a.id, a.model));
+  }
+  async function openModelMenu() {
+    await checkServer();
+    const menu = $('modelMenu'); menu.hidden = false; $('modelPick').setAttribute('aria-expanded', 'true');
+    menu.innerHTML = '<p class="mm-loading">Loading models…</p>';
+    const a = active(), c = cfg();
+    const provs = [{ id: a.id, P: a.P, key: a.key, base: a.base, model: a.model }, ...otherProviders(a.id)].filter(x => canUse(x));
+    if (!provs.length) { menu.innerHTML = '<p class="mm-loading">No provider is set up yet.</p><button type="button" class="mm-settings" data-mm-settings>Open settings to add a key</button>'; return; }
+    const lists = await Promise.all(provs.map(async x => { try { return await candidates(x); } catch { return x.P.models; } }));
+    menu.innerHTML = provs.map((x, i) => {
+      const models = [...new Set([x.model, ...lists[i]].filter(Boolean))].slice(0, 10);
+      return `<div class="mm-group"><p class="mm-provider">${esc(shortProvider(x.P))}</p>${models.map(m => {
+        const h = healthOf(x.id, m), cur = x.id === a.id && m === a.model;
+        return `<button type="button" role="option" aria-selected="${cur}" class="mm-item${h ? ' paused' : ''}" data-mm-p="${x.id}" data-mm-m="${esc(m)}"><span>${esc(m)}</span>${h ? `<small>${esc(h.reason)}, ${esc(fmtWait(h.until - Date.now()))}</small>` : cur ? '<small>current</small>' : ''}</button>`;
+      }).join('')}</div>`;
+    }).join('') + '<button type="button" class="mm-settings" data-mm-settings>Add another provider or key…</button>';
+    menu.querySelector('[aria-selected="true"]')?.focus();
+  }
+  function closeModelMenu() { $('modelMenu').hidden = true; $('modelPick').setAttribute('aria-expanded', 'false'); }
+  $('modelPick').onclick = e => { e.stopPropagation(); $('modelMenu').hidden ? openModelMenu() : closeModelMenu(); };
+  $('modelMenu').addEventListener('click', e => {
+    e.stopPropagation();
+    if (e.target.closest('[data-mm-settings]')) { closeModelMenu(); openSettings(); return; }
+    const it = e.target.closest('[data-mm-p]'); if (!it) return;
+    const c = cfg(); c.provider = it.dataset.mmP; c.models[c.provider] = it.dataset.mmM; saveCfg(c);
+    const h = healthAll(); delete h[`${c.provider}:${it.dataset.mmM}`]; store.set(HEALTH_KEY, h);   // explicit choice: try it again
+    closeModelMenu(); refreshStatus(); updatePick();
+    AHA.notify(`Switched to ${it.dataset.mmM}`);
+    if (lastFailed && !busy) {
+      const btn = [...document.querySelectorAll('[data-retry]')].pop();
+      if (btn) { btn.textContent = `Retry with ${it.dataset.mmM}`; btn.focus(); }
+    }
+  });
+  document.addEventListener('click', () => { if (!$('modelMenu').hidden) closeModelMenu(); });
+  $('modelMenu').addEventListener('keydown', e => {
+    const items = [...$('modelMenu').querySelectorAll('.mm-item, .mm-settings')], i = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeModelMenu(); $('modelPick').focus(); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); items[Math.min(items.length - 1, i + 1)]?.focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); items[Math.max(0, i - 1)]?.focus(); }
+  });
 
   window.AhameaseBrain = { open: openStudio, adapt, send, _extract: extractPrompt, _strip: stripMeta };
   const fromHash = () => { if (location.hash === '#brain') openStudio(); };

@@ -202,11 +202,13 @@
               </div>
             </div>
             <div class="tools-right">
+              <button type="button" class="model-pick" id="modelPick" aria-haspopup="listbox" aria-expanded="false" aria-controls="modelMenu"><span class="key-dot" aria-hidden="true"></span><span id="modelPickLabel">Model</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
               <button type="button" class="round-btn" id="micBtn" aria-label="Use microphone for voice input" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></svg></button>
               <button type="submit" class="send-btn" id="studioSend" aria-label="Send message"><svg viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg></button>
             </div>
           </div>
         </form>
+        <div class="model-menu" id="modelMenu" role="listbox" aria-label="Choose a model" hidden></div>
         <div class="suggestions" id="suggestions"></div>
       </footer>
     </div>
@@ -242,6 +244,7 @@
         </span>
         <input id="aiModel" spellcheck="false" placeholder="Type the exact model name" hidden aria-label="Model name">
         <p class="modal-hint" id="modelHint"></p>
+        <button type="button" class="ghost small reset-health" id="resetHealth" hidden>Try paused models again</button>
       </div>
 
       <label class="modal-field">Quality
