@@ -61,7 +61,7 @@
     $('modeBrain').setAttribute('aria-selected', String(brain));
     $('modeSearch').setAttribute('aria-selected', String(!brain));
     $('brainComposer').hidden = !brain; $('searchComposer').hidden = brain;
-    $('ideaChips').hidden = !brain; $('chips').hidden = brain;
+    $('ideaChips').hidden = !brain; $('chips').hidden = brain; $('heroControls').hidden = !brain;
     (brain ? $('brainHeroInput') : $('search')).focus({ preventScroll: true });
   }
   $('modeBrain').onclick = () => setHeroMode('brain');
@@ -114,6 +114,7 @@
     if (e.target.closest('[data-sugg-hide]')) $('suggestions').hidden = true;
   });
 
+  setTimeout(() => syncModeToggle(), 0);
   function syncModeToggle() { for (const b of document.querySelectorAll('.mode-toggle [data-mode]')) b.setAttribute('aria-checked', String(b.dataset.mode === mode)); }
   for (const b of document.querySelectorAll('.mode-toggle [data-mode]')) b.onclick = () => { if (busy) return; mode = b.dataset.mode; store.set(K.mode, mode); syncModeToggle(); };
 
@@ -287,8 +288,8 @@
     const a = active(), ready = canUse(a);
     $('keyDot').classList.toggle('ready', ready);
     $('modelChip').innerHTML = ready
-      ? `<span class="key-dot ready" aria-hidden="true"></span>Using <b>${esc(a.model || 'default model')}</b> on ${esc(a.P.label.split(' (')[0])}. Change`
-      : `<span class="key-dot" aria-hidden="true"></span>Add your AI key in Settings to start`;
+      ? `<span class="key-dot ready" aria-hidden="true"></span><span>Using <b>${esc(a.model || 'default model')}</b> on ${esc(a.P.label.split(' (')[0])}. Change</span>`
+      : `<span class="key-dot" aria-hidden="true"></span><span>Add your AI key in Settings to start</span>`;
   }
   function canUse(a) { return Boolean(a.key) || (a.id === 'custom' && a.base) || (serverInfo?.providers || []).some(x => x.id === a.id); }
   async function checkServer() {

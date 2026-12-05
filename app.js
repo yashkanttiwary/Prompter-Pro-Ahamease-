@@ -432,5 +432,6 @@
     get fullText() { return fullText; }, scoreText, placeholdersOf, addLocal, highlight, esc
   };
 
+  setTimeout(() => document.body.classList.remove('intro'), 2200);
   load();
 })();

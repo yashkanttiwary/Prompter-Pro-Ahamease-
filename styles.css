@@ -342,7 +342,8 @@ button { cursor: pointer; border: 0; background: none; }
 .send-btn:disabled { background: hsl(240, 10%, 82%); color: hsl(240, 6%, 50%); cursor: not-allowed; transform: none; opacity: .8; }
 .send-btn.busy svg { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.chips .chip { animation: slide-up-fade-in .4s cubic-bezier(.25, .46, .45, .94) both; animation-delay: calc(var(--i, 0) * 70ms + 600ms); }
+body.intro .chips .chip { animation: slide-up-fade-in .4s cubic-bezier(.25, .46, .45, .94) both; animation-delay: calc(var(--i, 0) * 70ms + 600ms); }
+.chips .chip { animation: fade-in .25s ease-out both; }
 @keyframes slide-up-fade-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 
 .brain-btn { color: var(--primary-ink); }
@@ -487,11 +488,11 @@ body.brain-thinking .landing-orb::before, body.brain-thinking .hero-orb::before 
 .topbar { animation: fade-in .6s ease-out both; }
 .hero-orb { animation: orb-arrive 1s cubic-bezier(.2, .8, .25, 1) both; }
 @keyframes orb-arrive { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
-.hero-kicker { animation: slide-up-fade-in .5s .25s both; }
-.hero h1 { animation: slide-up-fade-in .6s .35s both; }
-.hero-sub { animation: slide-up-fade-in .6s .45s both; }
-.mode-switch { animation: slide-up-fade-in .5s .55s both; }
-.hero .composer { animation: slide-up-fade-in .6s .6s both; }
+body.intro .hero-kicker { animation: slide-up-fade-in .5s .25s both; }
+body.intro .hero h1 { animation: slide-up-fade-in .6s .35s both; }
+body.intro .hero-sub { animation: slide-up-fade-in .6s .45s both; }
+body.intro .mode-switch { animation: slide-up-fade-in .5s .55s both; }
+body.intro .hero .composer { animation: slide-up-fade-in .6s .6s both; }
 /* scroll reveal for list rows and sections */
 .reveal { opacity: 0; transform: translateY(14px); transition: opacity .5s cubic-bezier(.25, .46, .45, .94), transform .5s cubic-bezier(.25, .46, .45, .94); transition-delay: var(--d, 0ms); }
 .reveal.in { opacity: 1; transform: none; }
@@ -535,8 +536,8 @@ body.brain-thinking .mini-orb { animation-duration: 1.2s; }
 /* ---------- settings: providers, keys, models ---------- */
 .key-dot { width: 8px; height: 8px; border-radius: 50%; background: hsl(35, 90%, 55%); box-shadow: 0 0 0 3px hsla(35, 90%, 55%, .2); flex: none; }
 .key-dot.ready { background: hsl(150, 60%, 42%); box-shadow: 0 0 0 3px hsla(150, 60%, 42%, .18); }
-.model-chip { margin-top: 12px; display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; font-size: 13px; color: var(--neutral-700);
-  background: rgba(255, 255, 255, .55); border: 1px solid rgba(255, 255, 255, .5); box-shadow: var(--shadow-sm); transition: background .2s; animation: slide-up-fade-in .5s .7s both; }
+.model-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; font-size: 13px; color: var(--neutral-700);
+  background: rgba(255, 255, 255, .55); border: 1px solid rgba(255, 255, 255, .5); box-shadow: var(--shadow-sm); transition: background .2s; }
 .model-chip:hover { background: rgba(255, 255, 255, .9); color: var(--neutral-900); }
 .model-chip b { color: var(--neutral-900); font-weight: 600; }
 .modal-hint { font-size: 12.5px; color: hsl(215, 20%, 40%); margin-top: -6px; }
@@ -560,3 +561,13 @@ body.brain-thinking .mini-orb { animation-duration: 1.2s; }
 #aiModel { margin-top: 6px; width: 100%; padding: 9px 12px; background: rgba(255, 255, 255, .55); border: 1px solid hsl(214, 32%, 80%); border-radius: 9px; font: 14px var(--font-primary); }
 .modal-field > label { font-size: 14px; font-weight: 500; color: hsl(217, 33%, 17%); }
 .modal-field .modal-hint { margin-top: 2px; }
+
+.hero-controls { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; animation: fade-in .25s ease-out both; }
+body.intro .hero-controls { animation: slide-up-fade-in .5s .68s both; }
+.hero-mode button { padding: 6px 14px; }
+@media (max-width: 640px) { .hero-controls { flex-direction: column; } }
+
+.hero .composer:not([hidden]) { animation: fade-in .25s ease-out both; }
+body.intro .hero .composer:not([hidden]) { animation: slide-up-fade-in .6s .6s both; }
+.model-chip { max-width: 100%; text-align: left; }
+.model-chip b { word-break: break-all; }
