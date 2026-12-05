@@ -599,7 +599,8 @@ ${refsText || 'None matched strongly; rely on the category standard and the mast
     return s.replace(/BEGIN_\w+|END_\w+/g, '').replace(/\n{3,}/g, '\n\n').trim();
   }
   function extractPrompt(t) {
-    for (const n of ['FINAL_OUTPUT', 'RESPONSE', 'PROMPT']) { const b = block(n, t); if (b.length > 40) return cleanPrompt(b); }
+    const fo = block('FINAL_OUTPUT', t); if (fo.trim()) return cleanPrompt(fo);
+    for (const n of ['RESPONSE', 'PROMPT']) { const b = block(n, t); if (b.length > 40) return cleanPrompt(b); }
     const rest = stripMeta(t);
     const sys = rest.search(/(^|\n)\s*(#+\s*)?(1\)\s*)?SYSTEM MESSAGE/i);
     if (sys !== -1) { const end = rest.indexOf('<<<END PROMPT>>>', sys); return cleanPrompt(rest.slice(sys, end === -1 ? undefined : end + 16)); }
