@@ -1,456 +1,127 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale-1.0" />
-    <title>Ahamease - AI Prompt Builder</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-  <script type="importmap">
-{
-  "imports": {
-    "lucide-react": "https://aistudiocdn.com/lucide-react@^0.553.0",
-    "react/": "https://aistudiocdn.com/react@^19.2.0/",
-    "react": "https://aistudiocdn.com/react@^19.2.0",
-    "@google/genai": "https://aistudiocdn.com/@google/genai@^1.29.0",
-    "react-dom/": "https://aistudiocdn.com/react-dom@^19.2.0/"
-  }
-}
-</script>
-<style>
-  :root {
-    --primary: hsl(280, 70%, 60%);
-    --secondary: hsl(200, 80%, 55%);
-    --neutral-900: hsl(240, 20%, 12%);
-    --neutral-800: hsl(240, 15%, 20%);
-    --neutral-700: hsl(240, 12%, 30%);
-    --neutral-100: hsl(240, 10%, 96%);
-    --neutral-50: hsl(240, 5%, 98%);
-    --white: #FFFFFF;
-    
-    --font-primary: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-
-    --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-    --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.08), 0 2px 4px -1px rgba(0, 0, 0, 0.04);
-    --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -2px rgba(0, 0, 0, 0.04);
-    --focus-ring: 0 0 0 3px hsla(280, 70%, 60%, 0.3);
-
-    /* --- GRID OVERLAY VARIABLES --- */
-    --grid-spacing: 22px;
-    --grid-opacity: 0.7;
-    --grid-color: rgba(30, 30, 40, 0.18);
-
-    /* --- MOUSE INTERACTION VARIABLES --- */
-    --mouse-x: 50%;
-    --mouse-y: 50%;
-    --bg-mouse-x-norm: 0.5;
-    --bg-mouse-y-norm: 0.5;
-  }
-  body {
-    background-image: 
-        radial-gradient(circle at calc(20% + (0.5 - var(--bg-mouse-x-norm)) * 120px) calc(30% + (0.5 - var(--bg-mouse-y-norm)) * 120px), hsl(320, 75%, 88%, 0.4), transparent 40%), 
-        radial-gradient(circle at calc(80% + var(--bg-mouse-x-norm) * 100px) calc(70% - var(--bg-mouse-y-norm) * 100px), hsl(250, 60%, 90%, 0.5), transparent 50%),
-        radial-gradient(circle at calc(50% - var(--bg-mouse-x-norm) * 70px) calc(95% + var(--bg-mouse-y-norm) * 70px), hsl(200, 70%, 92%, 0.5), transparent 40%),
-        radial-gradient(circle at calc(30% + var(--bg-mouse-x-norm) * 100px) calc(80% - var(--bg-mouse-y-norm) * 100px), hsl(140, 50%, 90%, 0.35), transparent 45%);
-    background-color: hsl(240, 20%, 99%);
-    font-family: var(--font-primary);
-    color: var(--neutral-800);
-    transition: background-position 0.2s linear, background-image 0.5s ease-out;
-  }
-  body.chat-active {
-    background-image: none;
-  }
-  .focus-within-ring:focus-within {
-    border-color: hsla(280, 70%, 80%, 0.5);
-    box-shadow: inset 0 0 4px 0 hsla(280, 70%, 60%, 0.4), var(--shadow-lg);
-  }
-  
-  /* --- CUSTOM AUTO-HIDING SCROLLBAR --- */
-  .custom-scrollbar::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
-  }
-  .custom-scrollbar::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  .custom-scrollbar::-webkit-scrollbar-thumb {
-    background-color: transparent;
-    border-radius: 10px;
-    border: 3px solid transparent;
-    background-clip: content-box;
-    transition: background-color 0.3s ease-in-out;
-  }
-  .custom-scrollbar:hover::-webkit-scrollbar-thumb {
-    background-color: hsl(240, 10%, 75%);
-  }
-  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background-color: hsl(240, 10%, 65%);
-  }
-  
-  /* Fallback for Firefox */
-  .custom-scrollbar {
-    scrollbar-width: thin;
-    scrollbar-color: hsl(240, 10%, 75%) transparent;
-  }
-
-
-  /* --- ACCESSIBILITY FOCUS STYLES --- */
-  button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible, input[type="file"]:focus-visible {
-    outline: 2px solid var(--primary);
-    outline-offset: 2px;
-    box-shadow: var(--focus-ring);
-    border-radius: 6px;
-  }
-  textarea:focus-visible {
-      outline: none; /* The focus-within-ring class handles this */
-  }
-
-  /* --- ORB ANIMATION --- */
-  .brand-icon {
-    position: relative !important;
-    overflow: visible !important;
-    isolation: isolate; /* THIS IS THE FIX FOR VISIBILITY */
-  }
-
-  .brand-icon::before {
-    content: '';
-    position: absolute;
-    top: -15%;
-    left: -15%;
-    width: 130%;
-    height: 130%;
-    border-radius: 50%;
-    z-index: -1;
-    background: 
-      radial-gradient(ellipse 80% 90% at 30% 40%, hsl(330, 85%, 65%) 0%, transparent 50%),
-      radial-gradient(ellipse 70% 85% at 70% 30%, hsl(280, 80%, 68%) 0%, transparent 50%),
-      radial-gradient(ellipse 85% 75% at 50% 70%, hsl(200, 85%, 65%) 0%, transparent 50%),
-      radial-gradient(ellipse 65% 80% at 20% 60%, hsl(45, 95%, 65%) 0%, transparent 50%),
-      radial-gradient(ellipse 75% 70% at 80% 65%, hsl(15, 90%, 65%) 0%, transparent 50%),
-      radial-gradient(ellipse 60% 90% at 45% 25%, hsl(160, 80%, 60%) 0%, transparent 50%),
-      radial-gradient(ellipse 90% 65% at 60% 80%, hsl(250, 85%, 70%) 0%, transparent 50%),
-      linear-gradient(135deg, hsl(320, 80%, 65%), hsl(280, 85%, 68%), hsl(200, 85%, 65%));
-    animation: 
-      orb-flow-1 8s ease-in-out infinite,
-      orb-flow-2 11s ease-in-out infinite reverse,
-      orb-flow-3 9s ease-in-out infinite;
-    filter: blur(24px) brightness(1.5);
-    opacity: 0.95;
-  }
-
-  .brand-icon::after {
-    content: '';
-    position: absolute;
-    top: 10%;
-    left: 10%;
-    width: 80%;
-    height: 80%;
-    border-radius: 50%;
-    z-index: -1;
-    background: 
-        radial-gradient(circle 120px at var(--mouse-x) var(--mouse-y), hsla(0, 0%, 100%, 0.6), transparent 70%),
-        radial-gradient(circle at 38% 35%, hsla(0, 0%, 100%, 0.75) 0%, hsla(0, 0%, 100%, 0.35) 30%, hsla(200, 80%, 85%, 0.2) 55%, transparent 80%);
-    animation: orb-pulse 5s ease-in-out infinite;
-    filter: blur(10px);
-    transition: background 0.1s linear;
-  }
-
-  @keyframes orb-flow-1 {
-    0%, 100% { transform: translate(0, 0) scale(1, 1) rotate(0deg); }
-    25% { transform: translate(3%, -4%) scale(1.05, 0.95) rotate(15deg); }
-    50% { transform: translate(-2%, 3%) scale(0.98, 1.02) rotate(-10deg); }
-    75% { transform: translate(4%, 2%) scale(1.02, 0.98) rotate(5deg); }
-  }
-
-  @keyframes orb-flow-2 {
-    0%, 100% { transform: translate(0, 0) scale(1, 1); filter: blur(24px) brightness(1.1) hue-rotate(0deg); }
-    33% { transform: translate(-3%, 4%) scale(0.97, 1.03); filter: blur(28px) brightness(1.15) hue-rotate(30deg); }
-    66% { transform: translate(5%, -3%) scale(1.04, 0.96); filter: blur(20px) brightness(1.05) hue-rotate(-20deg); }
-  }
-
-  @keyframes orb-flow-3 {
-    0%, 100% { opacity: 0.85; }
-    50% { opacity: 0.95; }
-  }
-
-  @keyframes orb-pulse {
-    0%, 100% { opacity: 0.8; transform: scale(1); }
-    20% { opacity: 1.0; transform: scale(1.15); }
-    40% { opacity: 0.9; transform: scale(0.95); }
-    60% { opacity: 1.0; transform: scale(1.12); }
-    80% { opacity: 0.85; transform: scale(1.02); }
-  }
-
-  .brand-icon::before, .brand-icon::after {
-    will-change: transform, opacity, background;
-    backface-visibility: hidden;
-    transform-style: preserve-3d;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .brand-icon::before, .brand-icon::after {
-      animation: none !important;
-    }
-    .brand-icon::before {
-      background: radial-gradient(circle at 35% 30%, hsl(280, 90%, 70%), hsl(200, 90%, 70%));
-    }
-  }
-
-  /* --- GRID OVERLAY --- */
-  .grid-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100vh;
-    pointer-events: none;
-    z-index: 1;
-    opacity: var(--grid-opacity);
-    background-image: radial-gradient(circle, var(--grid-color) 1px, transparent 1px);
-    background-size: var(--grid-spacing) var(--grid-spacing);
-    mask-image: radial-gradient(ellipse 100% 80% at 50% 50%, black 40%, transparent 100%);
-    -webkit-mask-image: radial-gradient(ellipse 100% 80% at 50% 50%, black 40%, transparent 100%);
-    transition: opacity 0.3s ease-in-out;
-  }
-
-  /* --- PREMIUM RIPPLE EFFECT (Replaces old ripple) --- */
-  .grid-overlay::before,
-  .grid-overlay::after {
-    content: '';
-    position: absolute;
-    top: calc(var(--bg-mouse-y-norm, 0.5) * 100%);
-    left: calc(var(--bg-mouse-x-norm, 0.5) * 100%);
-    width: 300px; /* Base size */
-    height: 300px;
-    border-radius: 50%;
-    transform: translate(-50%, -50%) scale(0);
-    opacity: 0;
-    pointer-events: none;
-    /* Use a border and shadow for a brighter, glowing ring effect */
-    border: 1.5px solid hsla(0, 0%, 100%, 0.7);
-    background: transparent;
-    box-shadow: 0 0 15px 2px hsla(0, 0%, 100%, 0.4),
-                0 0 40px 8px hsla(280, 80%, 85%, 0.3);
-  }
-
-  /* Trigger animation on the parent */
-  .grid-overlay.ripple-active::before,
-  .grid-overlay.ripple-active::after {
-    animation: premium-ripple 1.5s cubic-bezier(0.2, 0.8, 0.25, 1) forwards;
-  }
-
-  /* Second ring has a slight delay for an echo effect */
-  .grid-overlay.ripple-active::after {
-      animation-delay: 0.15s;
-  }
-
-  @keyframes premium-ripple {
-    from {
-      transform: translate(-50%, -50%) scale(0);
-      opacity: 1;
-    }
-    to {
-      transform: translate(-50%, -50%) scale(1.2);
-      opacity: 0;
-    }
-  }
-
-
-  /* Ensure app content is above the grid */
-  #root {
-      position: relative;
-      z-index: 10;
-  }
-
-  /* --- MESSAGE BUBBLE ANIMATION --- */
-  @keyframes slide-in-bottom {
-    0% {
-      transform: translateY(20px);
-      opacity: 0;
-    }
-    100% {
-      transform: translateY(0);
-      opacity: 1;
-    }
-  }
-  .animate-slide-in-bottom {
-    animation: slide-in-bottom 0.4s cubic-bezier(0.250, 0.460, 0.450, 0.940) both;
-  }
-
-  /* --- UI ENHANCEMENT ANIMATIONS --- */
-  @keyframes slide-up-fade-in {
-    from {
-      opacity: 0;
-      transform: translateY(10px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-  .animate-slide-up-fade-in {
-    animation: slide-up-fade-in 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
-  }
-
-  @keyframes fade-in {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
-  .animate-fade-in {
-    animation: fade-in 0.3s ease-out forwards;
-  }
-
-
-  /* --- MESSAGE BUBBLE SHAPE (iMessage Style) --- */
-  .message-bubble.is-user {
-    border-radius: 1.25rem 1.25rem 0.25rem 1.25rem; /* top-left, top-right, bottom-right, bottom-left */
-  }
-  .message-bubble.is-assistant {
-    border-radius: 1.25rem 1.25rem 1.25rem 0.25rem; /* top-left, top-right, bottom-right, bottom-left */
-  }
-
-  /* --- NEW INTERACTIVE TYPING ORB --- */
-  @keyframes typing-orb-flow {
-    0%, 100% { transform: scale(1) rotate(0deg); }
-    50% { transform: scale(1.05) rotate(3deg); }
-  }
-
-  .typing-orb {
-    position: relative;
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    /* Inspired by the main brand orb: softer, multi-layered, desaturated */
-    background: 
-      radial-gradient(circle at 65% 35%, hsla(290, 50%, 85%, 0.8), transparent 50%),
-      radial-gradient(circle at 30% 70%, hsla(200, 60%, 88%, 0.7), transparent 60%),
-      hsl(260, 40%, 92%);
-    animation: typing-orb-flow 6s ease-in-out infinite alternate;
-    flex-shrink: 0;
-    overflow: hidden; /* Contain the highlight */
-    transition: transform 0.2s ease-out;
-  }
-  .typing-orb:hover {
-    transform: scale(1.1);
-  }
-
-  /* Interactive spotlight that follows the cursor */
-  .typing-orb::after {
-    content: '';
-    position: absolute;
-    top: 0; left: 0;
-    width: 100%; height: 100%;
-    border-radius: 50%;
-    /* Default state is a soft, general highlight */
-    background: radial-gradient(circle 80px at var(--orb-mouse-x, 40%) var(--orb-mouse-y, 35%), hsla(0,0%,100%,0.6), transparent 50%);
-    transition: background 0.1s linear;
-  }
-
-
-  /* --- UTILITY CLASS --- */
-  .non-selectable {
-    user-select: none;
-    -webkit-user-select: none;
-    -moz-user-select: none;
-    -ms-user-select: none;
-  }
-  
-  /* --- FLOATING WHITEBOARD STYLES --- */
-  #whiteboard-container {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 600px;
-    max-width: 90vw;
-    background-color: rgba(255, 255, 255, 0.7);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 1px solid rgba(255, 255, 255, 0.4);
-    border-radius: 1rem;
-    box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.2);
-    display: flex;
-    flex-direction: column;
-    z-index: 100;
-    animation: slide-in-bottom 0.3s ease-out;
-  }
-  .whiteboard-header {
-    padding: 0.75rem 1rem;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.4);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    cursor: grab;
-  }
-  .whiteboard-header:active { cursor: grabbing; }
-  .whiteboard-header h3 { font-size: 1.125rem; font-weight: 600; color: var(--neutral-900); }
-  .whiteboard-close {
-    background: transparent; border: none; font-size: 1.5rem; line-height: 1; color: var(--neutral-700);
-    cursor: pointer; transition: color 0.2s; padding: 0.25rem;
-  }
-  .whiteboard-close:hover { color: var(--neutral-900); }
-  .whiteboard-toolbar {
-    padding: 0.5rem;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.4);
-  }
-  .tool-btn {
-    display: inline-flex; align-items: center; gap: 0.5rem;
-    padding: 0.5rem 0.75rem;
-    border: none; background-color: rgba(255, 255, 255, 0.4); border-radius: 0.5rem;
-    font-size: 0.875rem; font-weight: 500; color: var(--neutral-800);
-    cursor: pointer; transition: all 0.2s;
-  }
-  .tool-btn:hover { background-color: rgba(255, 255, 255, 0.8); }
-  .tool-btn.active { background-color: var(--primary); color: white; }
-  .tool-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-  .canvas-wrapper { padding: 0.5rem; }
-  #whiteboard-canvas {
-    width: 100%; height: 400px;
-    background-color: var(--white);
-    border-radius: 0.75rem;
-    cursor: crosshair;
-  }
-  /* Toolbar specifics */
-  .size-group { display: inline-flex; align-items: center; gap: 0.25rem; margin: 0 0.5rem; }
-  .size-btn { display: flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: 50%; border: none; background-color: rgba(0,0,0,0.05); transition: background-color 0.2s; }
-  .size-btn .size-dot { background-color: var(--neutral-700); border-radius: 50%; }
-  .size-btn[data-size="2"] .size-dot { width: 4px; height: 4px; }
-  .size-btn[data-size="8"] .size-dot { width: 10px; height: 10px; }
-  .size-btn[data-size="15"] .size-dot { width: 16px; height: 16px; }
-  .size-btn.active { background-color: rgba(0,0,0,0.2); }
-  .custom-color-picker { position: relative; display: inline-flex; align-items: center; gap: 0.5rem; background-color: rgba(0,0,0,0.05); padding: 0.25rem 0.5rem; border-radius: 99px; }
-  .color-swatch-container { position: relative; width: 1.5rem; height: 1.5rem; }
-  .color-swatch { width: 100%; height: 100%; border-radius: 50%; border: 2px solid white; box-shadow: var(--shadow-sm); }
-  .custom-color-picker input[type="color"] { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-  .color-hex { font-size: 0.75rem; font-family: monospace; color: var(--neutral-700); }
-
-</style>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ahamease Prompt Library</title>
+  <meta name="description" content="163 prompts for learning, production, research, engineering and decisions, each with an original and an Elevated edition.">
+  <meta property="og:title" content="Ahamease Prompt Library">
+  <meta property="og:description" content="163 prompts, each with an original and an Elevated edition.">
+  <meta name="theme-color" content="#f7f7fc">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CradialGradient id='g' cx='35%25' cy='30%25'%3E%3Cstop offset='0' stop-color='%23f7b2e0'/%3E%3Cstop offset='.5' stop-color='%23b06ae0'/%3E%3Cstop offset='1' stop-color='%2348a8e8'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='32' cy='32' r='28' fill='url(%23g)'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css">
 </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/index.tsx"></script>
-    <script>
-      (function() {
-        if (document.querySelector('.grid-overlay')) return;
+<body>
+  <div class="grid-overlay" aria-hidden="true"></div>
+  <a class="skip" href="#library">Skip to the library</a>
 
-        const gridOverlay = document.createElement('div');
-        gridOverlay.className = 'grid-overlay';
-        document.body.prepend(gridOverlay);
+  <header class="topbar">
+    <a class="wordmark" href="/" aria-label="Ahamease Prompt Library, home">Ahamease</a>
+    <nav class="top-actions" aria-label="Library actions">
+      <button class="ghost" id="exportBtn" type="button" title="Download every prompt as one text file">
+        <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14"/></svg><span>Export all</span>
+      </button>
+    </nav>
+  </header>
 
-        window.ahamease = window.ahamease || {};
-        
-        window.ahamease.toggleGrid = function(visible) {
-          if (gridOverlay) {
-            gridOverlay.style.display = visible ? 'block' : 'none';
-          }
-        };
+  <main>
+    <section class="hero" aria-labelledby="heroTitle">
+      <div class="brand-icon hero-orb" aria-hidden="true"></div>
+      <p class="hero-kicker">Welcome to Ahamease</p>
+      <h1 id="heroTitle">Every prompt you rely on, tuned and ready to paste</h1>
+      <p class="hero-sub" id="heroSub">Loading your library…</p>
 
-        window.ahamease.setGridOpacity = function(opacity) {
-          if (gridOverlay) {
-            gridOverlay.style.opacity = Math.max(0, Math.min(1, opacity));
-          }
-        };
-      })();
-    </script>
-  </body>
+      <div class="composer focus-within-ring" role="search">
+        <svg class="composer-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <label class="sr" for="search">Search prompts</label>
+        <input id="search" type="search" autocomplete="off" spellcheck="false" placeholder="Search 163 prompts by name, purpose or any phrase inside them">
+        <kbd class="kbd" aria-hidden="true">/</kbd>
+      </div>
+      <div class="chips" id="chips" aria-label="Jump to a category"></div>
+    </section>
+
+    <section class="library" id="library" aria-label="Prompt library">
+      <aside class="sidebar glass" aria-label="Categories">
+        <div class="seg" id="originTabs" role="group" aria-label="Show">
+          <button type="button" data-origin="all" aria-pressed="true">All</button>
+          <button type="button" data-origin="archive" aria-pressed="false">Originals</button>
+          <button type="button" data-origin="generated" aria-pressed="false">New</button>
+        </div>
+        <div class="nav" id="nav"></div>
+      </aside>
+
+      <div class="main-col">
+        <div class="toolbar glass">
+          <label class="field"><span>Family</span><select id="family"></select></label>
+          <label class="field"><span>Source</span>
+            <select id="status">
+              <option value="all">Any source</option>
+              <option>Original file</option><option>Recovered text</option><option>Reconstructed</option><option>AI-generated</option>
+            </select>
+          </label>
+          <label class="field"><span>Sort</span>
+            <select id="sort">
+              <option value="family">By family</option>
+              <option value="gain">Biggest upgrade</option>
+              <option value="title">A to Z</option>
+              <option value="length">Longest first</option>
+            </select>
+          </label>
+          <button class="ghost small" id="reset" type="button">Clear filters</button>
+        </div>
+        <p class="results" id="results" aria-live="polite"></p>
+        <div class="list" id="list"></div>
+        <button class="more" id="more" type="button" hidden>Show more</button>
+      </div>
+    </section>
+
+    <section class="method glass" aria-labelledby="methodTitle">
+      <h2 id="methodTitle">How the Elevated editions are made</h2>
+      <div class="method-cols">
+        <p>Each original is kept exactly as you wrote or recovered it. Its Elevated edition adds what most prompts leave implicit: a clear role and mission, the inputs to fill in, priorities, guardrails, an output contract, success criteria, what to do when information is missing, and a quality gate to run before replying.</p>
+        <p>Short prompts are restructured into ordered steps. Long systems keep their full original text as the core, wrapped in an activation layer and a closing gate. The score is a structure check across ten elements, not a measured test of model output, so treat it as a guide.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">Ahamease Prompt Library, elevated with Prompt-Sage Fusion OS 2026.9.</footer>
+
+  <dialog class="reader" id="reader" aria-labelledby="rTitle">
+    <div class="reader-shell">
+      <header class="reader-head">
+        <div class="reader-titles">
+          <p class="reader-family" id="rFamily"></p>
+          <h2 id="rTitle"></h2>
+          <p class="reader-mission" id="rMission"></p>
+        </div>
+        <div class="dial" id="dial" role="img"></div>
+        <button class="icon" id="rClose" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+
+      <div class="tabs" role="tablist" aria-label="Prompt views">
+        <button role="tab" id="tab-elevated" aria-controls="panel" aria-selected="true" data-view="elevated">Elevated</button>
+        <button role="tab" id="tab-original" aria-controls="panel" aria-selected="false" data-view="original">Original</button>
+        <button role="tab" id="tab-changes" aria-controls="panel" aria-selected="false" data-view="changes">What changed</button>
+        <button role="tab" id="tab-fill" aria-controls="panel" aria-selected="false" data-view="fill">Fill in &amp; copy</button>
+      </div>
+
+      <div class="panel" id="panel" role="tabpanel" tabindex="0"></div>
+
+      <footer class="reader-foot">
+        <p class="reader-meta" id="rMeta"></p>
+        <div class="reader-actions">
+          <button class="ghost" id="rFav" type="button" aria-pressed="false">Save</button>
+          <button class="ghost" id="rDownload" type="button">Download</button>
+          <button class="ghost" id="rLink" type="button">Copy link</button>
+          <button class="primary" id="rCopy" type="button">Copy Elevated</button>
+        </div>
+      </footer>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+  <script src="/app.js" defer></script>
+</body>
 </html>
