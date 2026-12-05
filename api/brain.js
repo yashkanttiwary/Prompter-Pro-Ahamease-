@@ -114,8 +114,19 @@ module.exports = async function handler(req, res) {
   const clean = messages.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '').slice(0, 80_000) }));
 
   let up;
-  try { const [url, init] = upstreamRequest(id, key, model, system.slice(0, 160_000), clean); up = await fetch(url, init); }
-  catch { return json(res, 502, { error: `Could not reach ${id}. Try again.` }); }
+  try {
+    const [url, init] = upstreamRequest(id, key, model, system.slice(0, 160_000), clean); up = await fetch(url, init);
+    // some models (agents, Gemma) reject a system instruction: resend with it folded into the first user turn
+    if (up.status === 400 && p.kind === 'gemini') {
+      const peek = await up.clone().text().catch(() => '');
+      if (/(developer instruction|system instruction|system_instruction|systeminstruction).{0,40}(not (enabled|supported|allowed)|unsupported)/i.test(peek)) {
+        const folded = [{ role: 'user', content: `<system_instructions>\n${system.slice(0, 160_000)}\n</system_instructions>\n\nFollow the system instructions above for this whole conversation.\n\n${clean[0].content}` }, ...clean.slice(1)];
+        const [url2, init2] = upstreamRequest(id, key, model, '', folded);
+        const body2 = JSON.parse(init2.body); delete body2.systemInstruction; init2.body = JSON.stringify(body2);
+        up = await fetch(url2, init2);
+      }
+    }
+  } catch { return json(res, 502, { error: `Could not reach ${id}. Try again.` }); }
   if (!up.ok || !up.body) {
     let detail = ''; try { const j = await up.json(); detail = j.error?.message || j.message || ''; } catch { /* ignore */ }
     return json(res, up.status === 429 ? 429 : up.status === 401 || up.status === 403 ? 401 : 502, { error: detail || `${id} returned ${up.status}`, upstreamStatus: up.status });

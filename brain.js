@@ -45,6 +45,14 @@
     return c;
   }
   const saveCfg = c => store.set('ahamease-ai', c);
+  // one-time fix: an agent/Gemma model picked from the old unfiltered list goes back to a chat model
+  (() => {
+    const c = store.get('ahamease-ai', null);
+    if (c && c.models && /^(antigravity|gemma|learnlm)/i.test(c.models.gemini || '') && !store.get('ahamease-model-fix-1', false)) {
+      c.models.gemini = 'gemini-3.8-flash'; if (c.cache) delete c.cache.gemini; saveCfg(c);
+    }
+    store.set('ahamease-model-fix-1', true);
+  })();
   function active() {
     const c = cfg(), id = c.provider in PROVIDERS ? c.provider : 'gemini', P = PROVIDERS[id];
     return { id, P, key: c.keys[id] || '', model: c.models[id] || P.models[0] || '', base: id === 'custom' ? (c.base || '').replace(/\/+$/, '') : P.base };
@@ -221,7 +229,7 @@
     try {
       const list = await withDraft(() => fetchModels());
       if (seq !== fetchSeq || $('aiProvider').value !== id) return;
-      const usable = list.filter(m => !/embed|tts|whisper|dall-e|image|audio|moderation|transcribe|realtime|vision-only|aqa|imagen|veo|lyria|rerank/i.test(m));
+      const usable = list.filter(m => isChatModel(id, m)).sort((x, y) => modelScore(y) - modelScore(x));
       const final = usable.length ? usable : list;
       draft.cache[id] = final;
       renderModels(id, final, currentModel() || draft.models[id], 'fetched');
@@ -582,9 +590,24 @@ ${skills}`;
   const busyUntil = {};   // model -> timestamp; skip busy models for 10 minutes this session
   let lastUsed = null;
   const NOT_CHAT = /(embed|tts|image|imagen|veo|lyria|live|audio|aqa|learnlm|robotics|computer-use|native|transcri|moderation|whisper|dall-e|realtime|guard|rerank|codex|search-preview|-001$)/i;
+  function isChatModel(providerId, m) {
+    const n = String(m).toLowerCase();
+    if (NOT_CHAT.test(n)) return false;
+    if (providerId === 'gemini') return /^gemini-\d/.test(n);             // excludes gemma, antigravity, learnlm, agents
+    if (providerId === 'anthropic') return /^claude-/.test(n);
+    if (providerId === 'openai') return /^(gpt-|o\d|chatgpt-)/.test(n) && !/instruct|audio|search|transcribe|tts|realtime/.test(n);
+    return true;
+  }
+  function modelVersion(n) {
+    const fam = n.match(/(?:gemini|gpt|claude-[a-z]+|claude|llama|qwen|mistral|grok|deepseek|o)[-_ ]?v?(\d+(?:[.-]\d+)?)/);
+    let raw = fam ? fam[1] : (n.match(/(?:^|[-_ ])v?(\d+(?:\.\d+)?)(?=[-_ ]|$)/) || [])[1] || '0';
+    if (/^0\d/.test(raw) || raw.length >= 4) return 0;                    // dates like 09, 2026, 0925 are not versions
+    const v = parseFloat(raw.replace('-', '.'));
+    return v > 50 ? 0 : v;
+  }
   function modelScore(m) {
     const n = m.toLowerCase(); if (NOT_CHAT.test(n)) return -1;
-    let v = parseFloat((n.match(/(\d+(?:\.\d+)?)/) || [])[1] || '0'); if (v > 50) v = 0;
+    let v = modelVersion(n);
     const tier = /opus|[-_]pro\b|pro$|astra|ultra|large|max/.test(n) ? 3 : /haiku|lite|luna|mini|small|nano|tiny|\b\d+b\b/.test(n) ? 1 : 2;
     const pen = /preview|exp|beta|alpha/.test(n) ? 0.6 : 0;
     return v * 10 + tier * 3 - pen;
@@ -592,6 +615,7 @@ ${skills}`;
   function retryable(e) {
     const msg = String(e.message || '');
     if ([401, 403].includes(e.status) || /api key|apikey|unauthor|permission denied|invalid.*key|billing/i.test(msg)) return false;
+    if (SYS_REJECT.test(msg)) return true;
     return [404, 408, 429, 500, 502, 503, 504, 529].includes(e.status) || /high demand|overload|unavailable|resource.?exhausted|try again later|capacity|temporar|not found|does not exist|deprecated|no longer|quota|rate.?limit|empty response/i.test(msg);
   }
   async function candidates(a) {
@@ -600,7 +624,7 @@ ${skills}`;
       try { list = await Promise.race([fetchModels(), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 6000))]); c.cache = c.cache || {}; c.cache[a.id] = list; saveCfg(c); }
       catch { list = []; }
     }
-    return [...new Set([...a.P.models, ...list])].filter(m => modelScore(m) >= 0).sort((x, y) => modelScore(y) - modelScore(x));
+    return [...new Set([...a.P.models, ...list])].filter(m => isChatModel(a.id, m) && modelScore(m) >= 0).sort((x, y) => modelScore(y) - modelScore(x));
   }
   async function stream(system, contents, onText, opts = {}) {
     controller = new AbortController();
@@ -667,15 +691,29 @@ ${skills}`;
     if (!text.trim()) throw new Error('The model returned an empty response. Try again, or choose another model in Settings.');
     return text;
   }
+  const SYS_REJECT = /(developer instruction|system instruction|system_instruction|systeminstruction|system prompt).{0,40}(not (enabled|supported|allowed)|unsupported)/i;
+  const noSystem = new Set();
+  function foldSystem(system, messages) {
+    const first = `<system_instructions>\n${system}\n</system_instructions>\n\nFollow the system instructions above for this whole conversation.`;
+    const out = messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
+    if (out[0] && out[0].role === 'user') out[0] = { role: 'user', parts: [{ text: first + '\n\n' + out[0].parts[0].text }] };
+    else out.unshift({ role: 'user', parts: [{ text: first }] });
+    return out;
+  }
   async function direct(a, system, messages, onText) {
     const label = a.P.label.split(' (')[0];
     if (!a.model) throw new Error('Choose a model in Settings.');
     let res, pick;
     if (a.P.kind === 'gemini') {
-      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(a.model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(a.key)}`, {
+      const call = folded => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(a.model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(a.key)}`, {
         method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })) })
+        body: JSON.stringify(folded ? { contents: foldSystem(system, messages) } : { systemInstruction: { parts: [{ text: system }] }, contents: messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })) })
       });
+      res = await call(noSystem.has(a.model));
+      if (res.status === 400 && !noSystem.has(a.model)) {
+        const peek = await res.clone().text().catch(() => '');
+        if (SYS_REJECT.test(peek)) { noSystem.add(a.model); res = await call(true); }
+      }
       pick = j => (j.candidates?.[0]?.content?.parts || []).filter(x => x.text && !x.thought).map(x => x.text).join('');
     } else if (a.P.kind === 'anthropic') {
       res = await fetch('https://api.anthropic.com/v1/messages', {
