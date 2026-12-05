@@ -531,3 +531,27 @@ body.brain-thinking .mini-orb { animation-duration: 1.2s; }
 @media (prefers-reduced-motion: reduce) {
   .reveal { opacity: 1; transform: none; }
 }
+
+/* ---------- settings: providers, keys, models ---------- */
+.key-dot { width: 8px; height: 8px; border-radius: 50%; background: hsl(35, 90%, 55%); box-shadow: 0 0 0 3px hsla(35, 90%, 55%, .2); flex: none; }
+.key-dot.ready { background: hsl(150, 60%, 42%); box-shadow: 0 0 0 3px hsla(150, 60%, 42%, .18); }
+.model-chip { margin-top: 12px; display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; font-size: 13px; color: var(--neutral-700);
+  background: rgba(255, 255, 255, .55); border: 1px solid rgba(255, 255, 255, .5); box-shadow: var(--shadow-sm); transition: background .2s; animation: slide-up-fade-in .5s .7s both; }
+.model-chip:hover { background: rgba(255, 255, 255, .9); color: var(--neutral-900); }
+.model-chip b { color: var(--neutral-900); font-weight: 600; }
+.modal-hint { font-size: 12.5px; color: hsl(215, 20%, 40%); margin-top: -6px; }
+.modal-hint a { color: var(--primary-ink); }
+.key-input, .model-input { display: flex; gap: 8px; align-items: center; }
+.key-input input, .model-input input { flex: 1; min-width: 0; }
+.key-input { position: relative; }
+.key-eye { position: absolute; right: 6px; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: hsl(240, 6%, 50%); }
+.key-eye:hover { background: rgba(0, 0, 0, .05); }
+.key-eye[aria-pressed="true"] { color: var(--primary-ink); }
+.key-input input { padding-right: 44px; }
+.model-input .ghost { flex: none; border: 1px solid hsl(214, 32%, 82%); background: var(--white); }
+.test-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.test-row .ghost { border: 1px solid hsl(214, 32%, 82%); background: var(--white); }
+.test-result { font-size: 13px; color: var(--neutral-500); flex: 1; min-width: 160px; }
+.test-result.ok { color: hsl(150, 60%, 30%); }
+.test-result.bad { color: hsl(0, 65%, 45%); }
+.modal-card select { appearance: auto; }

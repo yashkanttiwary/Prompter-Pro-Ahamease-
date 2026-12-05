@@ -27,6 +27,29 @@
   const STOP = new Set('a an the and or for to of in on with my me i we our your you is are be this that it as at by from into about want need make create write build help please can could would should will prompt prompts give get some any using use how what'.split(' '));
   const META = ['APPROACH', 'ASSUMPTIONS', 'REASONING_SUMMARY', 'DECISION_LOG', 'VERIFICATION_LOG', 'ETHICS_SCAN', 'BIAS_MITIGATION', 'COGNITIVE_ANALYSIS', 'CONFIDENCE_ASSESSMENT', 'EMERGENT_BEHAVIOR_SCAN', 'CANDIDATES', 'CANDIDATE_EVAL', 'CANDIDATE_WINNER', 'CANDIDATE_SYNTHESIS', 'ADVERSARIAL_TESTING', 'PERFORMANCE_ANALYTICS', 'SPECKIT_MODE', 'TITLE', 'QUESTIONS', 'WHY', 'TESTS', 'TASK_TYPE'];
 
+  const PROVIDERS = {
+    gemini:     { label: 'Google Gemini', kind: 'gemini', direct: true, models: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'], keys: 'aistudio.google.com/apikey' },
+    anthropic:  { label: 'Anthropic Claude', kind: 'anthropic', direct: true, models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'], keys: 'console.anthropic.com' },
+    openai:     { label: 'OpenAI', kind: 'openai', base: 'https://api.openai.com/v1', direct: false, models: ['gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna'], keys: 'platform.openai.com/api-keys' },
+    openrouter: { label: 'OpenRouter (hundreds of models with one key)', kind: 'openai', base: 'https://openrouter.ai/api/v1', direct: true, models: ['openrouter/auto'], keys: 'openrouter.ai/keys' },
+    groq:       { label: 'Groq', kind: 'openai', base: 'https://api.groq.com/openai/v1', direct: false, models: [], keys: 'console.groq.com/keys' },
+    deepseek:   { label: 'DeepSeek', kind: 'openai', base: 'https://api.deepseek.com/v1', direct: false, models: ['deepseek-chat', 'deepseek-reasoner'], keys: 'platform.deepseek.com/api_keys' },
+    mistral:    { label: 'Mistral', kind: 'openai', base: 'https://api.mistral.ai/v1', direct: false, models: ['mistral-large-latest', 'mistral-small-latest'], keys: 'console.mistral.ai/api-keys' },
+    xai:        { label: 'xAI Grok', kind: 'openai', base: 'https://api.x.ai/v1', direct: false, models: [], keys: 'console.x.ai' },
+    together:   { label: 'Together AI', kind: 'openai', base: 'https://api.together.xyz/v1', direct: false, models: [], keys: 'api.together.ai/settings/api-keys' },
+    custom:     { label: 'Custom (any OpenAI-compatible endpoint: Ollama, LM Studio, vLLM, Azure...)', kind: 'openai', base: '', direct: true, models: [], keys: '' }
+  };
+  function cfg() {
+    const c = store.get('ahamease-ai', null) || { provider: 'gemini', keys: {}, models: {}, base: '' };
+    const legacy = store.get(K.key, ''); if (legacy && !c.keys.gemini) { c.keys.gemini = legacy; store.del(K.key); store.set('ahamease-ai', c); }
+    return c;
+  }
+  const saveCfg = c => store.set('ahamease-ai', c);
+  function active() {
+    const c = cfg(), id = c.provider in PROVIDERS ? c.provider : 'gemini', P = PROVIDERS[id];
+    return { id, P, key: c.keys[id] || '', model: c.models[id] || P.models[0] || '', base: id === 'custom' ? (c.base || '').replace(/\/+$/, '') : P.base };
+  }
+
   let masterDefault = '', modules = null, serverInfo = null;
   let history = [], attachments = [];
   let mode = store.get(K.mode, 'ask');
@@ -147,45 +170,111 @@
     finally { $('fixWrap').classList.remove('working'); controller = null; }
   };
 
-  /* ---------- settings modal (from Ahamease) ---------- */
+  /* ---------- settings: any provider, any model ---------- */
+  let draft = null;
+  $('aiProvider').innerHTML = Object.entries(PROVIDERS).map(([id, p]) => `<option value="${id}">${esc(p.label)}</option>`).join('');
   $('brainSettingsBtn').onclick = openSettings;
+  $('topSettings').onclick = openSettings;
+  $('modelChip').onclick = openSettings;
   async function openSettings() {
-    await loadMaster();
-    $('brainKey').value = store.get(K.key, '');
-    $('brainModel').value = store.get(K.model, serverInfo?.model || 'gemini-3.8-flash');
+    await Promise.all([loadMaster(), checkServer()]);
+    draft = JSON.parse(JSON.stringify(cfg()));
+    $('aiProvider').value = draft.provider in PROVIDERS ? draft.provider : 'gemini';
+    fillProvider();
     $('masterEdit').value = store.get(K.master, '') || masterDefault;
     $('showLogs').checked = store.get(K.logs, false);
-    updateKeyState(); $('settingsModal').showModal(); $('brainKey').focus();
+    $('testResult').textContent = ''; $('testResult').className = 'test-result';
+    $('settingsModal').showModal(); (draft.keys[draft.provider] ? $('aiModel') : $('aiKey')).focus();
   }
+  function stash() {
+    const id = $('aiProvider').dataset.cur; if (!id) return;
+    draft.keys[id] = $('aiKey').value.trim(); draft.models[id] = $('aiModel').value.trim();
+    if (id === 'custom') draft.base = $('aiBase').value.trim();
+  }
+  function fillProvider() {
+    const id = $('aiProvider').value, P = PROVIDERS[id];
+    $('aiProvider').dataset.cur = id; draft.provider = id;
+    $('aiKey').value = draft.keys[id] || ''; $('aiKey').type = 'password'; $('keyEye').setAttribute('aria-pressed', 'false');
+    $('aiModel').value = draft.models[id] || P.models[0] || '';
+    $('modelList').innerHTML = P.models.map(m => `<option value="${esc(m)}">`).join('');
+    $('baseField').hidden = id !== 'custom'; $('aiBase').value = draft.base || '';
+    $('aiKey').placeholder = id === 'custom' ? 'API key (leave empty if your server needs none)' : 'Paste your API key';
+    const server = (serverInfo?.providers || []).find(x => x.id === id);
+    $('providerHint').innerHTML = [
+      P.keys ? `Get a key at <a href="https://${P.keys}" target="_blank" rel="noopener">${P.keys.split('/')[0]}</a>.` : 'Works with any server that speaks the OpenAI chat completions API.',
+      P.direct ? 'Requests go straight from your browser to the provider.' : 'This provider blocks direct browser calls, so requests pass through this site’s server, which forwards your key and does not store it.',
+      server ? `The site owner has a server key for this provider, so a key is optional.` : ''
+    ].filter(Boolean).join(' ');
+    $('testResult').textContent = ''; updateKeyState();
+  }
+  $('aiProvider').addEventListener('change', () => { stash(); fillProvider(); });
+  $('aiKey').addEventListener('input', updateKeyState); $('aiBase').addEventListener('input', updateKeyState);
+  $('keyEye').onclick = () => { const show = $('aiKey').type === 'password'; $('aiKey').type = show ? 'text' : 'password'; $('keyEye').setAttribute('aria-pressed', String(show)); $('keyEye').setAttribute('aria-label', show ? 'Hide key' : 'Show key'); };
   $('settingsCancel').onclick = () => $('settingsModal').close();
   $('settingsModal').addEventListener('click', e => { if (e.target === $('settingsModal')) $('settingsModal').close(); });
   $('brainKeySave').onclick = () => {
-    const k = $('brainKey').value.trim();
-    k ? store.set(K.key, k) : store.del(K.key);
-    store.set(K.model, $('brainModel').value);
+    stash(); saveCfg(draft);
     const m = $('masterEdit').value;
     m.trim() && m !== masterDefault ? store.set(K.master, m) : store.del(K.master);
     store.set(K.logs, $('showLogs').checked);
-    $('settingsModal').close(); updateKeyState(); AHA.notify('Settings saved');
+    $('settingsModal').close(); refreshStatus(); AHA.notify(`Saved: ${PROVIDERS[draft.provider].label.split(' (')[0]}${draft.models[draft.provider] ? ', ' + draft.models[draft.provider] : ''}`);
   };
-  $('brainKeyClear').onclick = () => { store.del(K.key); $('brainKey').value = ''; updateKeyState(); AHA.notify('Key removed'); };
-  $('masterReset').onclick = () => { $('masterEdit').value = masterDefault; AHA.notify('Original master prompt restored. Save to apply.'); };
-  function updateKeyState() {
-    const own = Boolean(store.get(K.key, ''));
-    $('keyState').textContent = own ? 'Status: using the key saved in this browser.'
-      : serverInfo?.serverKey ? 'Status: using the site’s server key. You can still add your own.'
-      : 'Status: no key yet. Add one below, or set GEMINI_API_KEY in Vercel for everyone.';
+  $('brainKeyClear').onclick = () => { $('aiKey').value = ''; stash(); updateKeyState(); AHA.notify('Key cleared. Save to apply.'); };
+
+  async function withDraft(fn) {
+    stash(); const saved = store.get('ahamease-ai', null); saveCfg(draft);
+    try { return await fn(); } finally { saved ? saveCfg(saved) : store.del('ahamease-ai'); }
   }
+  $('loadModels').onclick = async () => {
+    const btn = $('loadModels'); btn.disabled = true; btn.textContent = 'Loading…';
+    try {
+      const list = await withDraft(() => fetchModels());
+      $('modelList').innerHTML = list.map(m => `<option value="${esc(m)}">`).join('');
+      $('testResult').className = 'test-result ok'; $('testResult').textContent = `${list.length} models loaded. Click the model box to pick one, or type a name.`;
+      if (!$('aiModel').value && list[0]) $('aiModel').value = list[0];
+    } catch (e) { $('testResult').className = 'test-result bad'; $('testResult').textContent = e.message; }
+    finally { btn.disabled = false; btn.textContent = 'Load models'; }
+  };
+  $('testConn').onclick = async () => {
+    const btn = $('testConn'); btn.disabled = true; $('testResult').className = 'test-result'; $('testResult').textContent = 'Testing…';
+    try {
+      const out = await withDraft(() => stream('Reply with exactly: OK', [{ role: 'user', parts: [{ text: 'Say OK.' }] }], () => {}));
+      $('testResult').className = 'test-result ok'; $('testResult').textContent = `Connected. The model replied: "${out.trim().slice(0, 40)}"`;
+    } catch (e) { $('testResult').className = 'test-result bad'; $('testResult').textContent = e.message; }
+    finally { btn.disabled = false; controller = null; }
+  };
+
+  function updateKeyState() {
+    const id = $('aiProvider').value || active().id;
+    const own = Boolean($('aiKey').value.trim()) || (id === 'custom' && $('aiBase').value.trim());
+    const server = (serverInfo?.providers || []).some(x => x.id === id);
+    $('keyState').textContent = own ? 'Ready: using your key for this provider.' : server ? 'Ready: using the site’s server key for this provider.' : 'Add an API key for this provider to start.';
+  }
+  function refreshStatus() {
+    const a = active(), ready = canUse(a);
+    $('keyDot').classList.toggle('ready', ready);
+    $('modelChip').innerHTML = ready
+      ? `<span class="key-dot ready" aria-hidden="true"></span>Using <b>${esc(a.model || 'default model')}</b> on ${esc(a.P.label.split(' (')[0])}. Change`
+      : `<span class="key-dot" aria-hidden="true"></span>Add your AI key in Settings to start`;
+  }
+  function canUse(a) { return Boolean(a.key) || (a.id === 'custom' && a.base) || (serverInfo?.providers || []).some(x => x.id === a.id); }
   async function checkServer() {
     if (serverInfo) return serverInfo;
-    try { const r = await fetch('/api/brain', { cache: 'no-store' }); serverInfo = r.ok ? await r.json() : { serverKey: false }; }
-    catch { serverInfo = { serverKey: false }; }
-    return serverInfo;
+    try { const r = await fetch('/api/brain', { cache: 'no-store' }); serverInfo = r.ok ? await r.json() : { providers: [] }; }
+    catch { serverInfo = { providers: [] }; }
+    // if the user has no key anywhere but the owner configured a provider, start on that one
+    const c = cfg();
+    if (!Object.values(c.keys).some(Boolean) && serverInfo.providers?.length && !serverInfo.providers.some(x => x.id === c.provider)) {
+      c.provider = serverInfo.providers[0].id; c.models[c.provider] = c.models[c.provider] || serverInfo.providers[0].model; saveCfg(c);
+    }
+    refreshStatus(); return serverInfo;
   }
-  async function hasKey() { await checkServer(); return Boolean(store.get(K.key, '')) || Boolean(serverInfo.serverKey); }
+  async function hasKey() { await checkServer(); return canUse(active()); }
   function needKey() {
-    bubble('assistant', `<p>To generate, the Brain needs a Gemini API key. Open Settings and paste your key; it stays in this browser.</p><p><button class="ghost small" type="button" data-open-settings>Open settings</button></p>`, 'error');
+    bubble('assistant', `<p>To generate, add an API key for any AI provider (Gemini, OpenAI, Claude, OpenRouter, Groq, DeepSeek, Mistral, xAI or your own endpoint). It stays in this browser.</p><p><button class="ghost small" type="button" data-open-settings>Open settings</button></p>`, 'error');
+    openSettings();
   }
+  checkServer();
 
   /* ---------- harness: master prompt, modules, retrieval ---------- */
   async function loadMaster() {
@@ -304,20 +393,25 @@ ${refsText || 'None matched strongly; rely on the category standard and the mast
 
   async function stream(system, contents, onText) {
     controller = new AbortController();
-    const ownKey = store.get(K.key, '');
-    const model = store.get(K.model, serverInfo?.model || 'gemini-3.8-flash');
-    const payload = { systemInstruction: { parts: [{ text: system }] }, contents };
-    const res = ownKey
-      ? await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(ownKey)}`, { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
-      : await fetch('/api/brain', { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ system, contents, model }) });
-    if (!res.ok || !res.body) {
-      let msg = '';
-      try { const j = await res.json(); msg = j.error?.message || j.error || ''; } catch { /* ignore */ }
-      if (res.status === 400 && /key/i.test(msg)) msg = 'Google rejected the API key. Check it in Settings.';
-      if (res.status === 403) msg = 'Google refused the request (403). Check that your API key is valid and the Gemini API is enabled for it.';
-      if (res.status === 429 && !msg) msg = 'Rate limit reached. Wait a moment and try again.';
-      throw new Error(msg || `The Brain could not respond (error ${res.status}).`);
+    const a = active();
+    const messages = contents.map(c => ({ role: c.role === 'model' ? 'assistant' : 'user', content: c.parts[0].text }));
+    const serverHas = (serverInfo?.providers || []).some(x => x.id === a.id);
+    if (!a.key && !(a.id === 'custom' && a.base) && serverHas) return viaServer(a, system, messages, onText, '');
+    if (a.P.direct) {
+      try { return await direct(a, system, messages, onText); }
+      catch (e) { if (e.name === 'AbortError' || a.id === 'custom' || !(e instanceof TypeError)) throw e; return viaServer(a, system, messages, onText, a.key); }
     }
+    return viaServer(a, system, messages, onText, a.key);
+  }
+  async function failMsg(res, label) {
+    let msg = '';
+    try { const j = await res.json(); msg = j.error?.message || j.error || j.message || ''; } catch { /* ignore */ }
+    if (res.status === 401 || res.status === 403 || /api key|apikey|unauthor|invalid.*key/i.test(msg)) return `${label} rejected the API key (${res.status}). Check the key in Settings.${msg ? ' ' + msg : ''}`;
+    if (res.status === 404) return `${label} could not find that model (404). Pick another model in Settings.${msg ? ' ' + msg : ''}`;
+    if (res.status === 429) return msg || `${label} rate limit reached. Wait a moment and try again.`;
+    return msg ? `${label}: ${msg}` : `${label} returned an error (${res.status}).`;
+  }
+  async function readSSE(res, pick, onText) {
     const reader = res.body.getReader(), dec = new TextDecoder();
     let buf = '', text = '';
     for (;;) {
@@ -329,13 +423,77 @@ ${refsText || 'None matched strongly; rely on the category standard and the mast
         if (!line.startsWith('data:')) continue;
         const data = line.slice(5).trim(); if (!data || data === '[DONE]') continue;
         let j; try { j = JSON.parse(data); } catch { continue; }
-        if (j.error) throw new Error(j.error.message || 'Gemini returned an error.');
-        for (const part of j.candidates?.[0]?.content?.parts || []) if (part.text && !part.thought) text += part.text;
-        onText(text);
+        if (j.error) throw new Error(typeof j.error === 'string' ? j.error : j.error.message || 'The provider returned an error.');
+        const t = pick(j); if (t) { text += t; onText(text); }
       }
     }
-    if (!text.trim()) throw new Error('The model returned an empty response. Try again, or switch model in Settings.');
+    if (!text.trim()) throw new Error('The model returned an empty response. Try again, or choose another model in Settings.');
     return text;
+  }
+  async function direct(a, system, messages, onText) {
+    const label = a.P.label.split(' (')[0];
+    if (!a.model) throw new Error('Choose a model in Settings.');
+    let res, pick;
+    if (a.P.kind === 'gemini') {
+      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(a.model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(a.key)}`, {
+        method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })) })
+      });
+      pick = j => (j.candidates?.[0]?.content?.parts || []).filter(x => x.text && !x.thought).map(x => x.text).join('');
+    } else if (a.P.kind === 'anthropic') {
+      res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST', signal: controller.signal,
+        headers: { 'Content-Type': 'application/json', 'x-api-key': a.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+        body: JSON.stringify({ model: a.model, max_tokens: 16000, stream: true, system, messages })
+      });
+      pick = j => j.type === 'content_block_delta' && j.delta?.type === 'text_delta' ? j.delta.text : '';
+    } else {
+      if (!a.base) throw new Error('Add your endpoint URL in Settings.');
+      const headers = { 'Content-Type': 'application/json' };
+      if (a.key) headers.Authorization = `Bearer ${a.key}`;
+      if (a.id === 'openrouter') { headers['HTTP-Referer'] = location.origin; headers['X-Title'] = 'Ahamease Brain'; }
+      res = await fetch(`${a.base}/chat/completions`, { method: 'POST', signal: controller.signal, headers, body: JSON.stringify({ model: a.model, stream: true, messages: [{ role: 'system', content: system }, ...messages] }) });
+      pick = j => j.choices?.[0]?.delta?.content || '';
+    }
+    if (!res.ok || !res.body) throw new Error(await failMsg(res, label));
+    return readSSE(res, pick, onText);
+  }
+  async function viaServer(a, system, messages, onText, userKey) {
+    const res = await fetch('/api/brain', { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: a.id, model: a.model, system, messages, userKey }) });
+    if (res.status === 404) throw new Error('The site server is not reachable. Use a provider that allows browser calls (Gemini, Claude, OpenRouter) or try again later.');
+    if (!res.ok || !res.body) throw new Error(await failMsg(res, a.P.label.split(' (')[0]));
+    return readSSE(res, j => j.t || '', onText);
+  }
+  async function fetchModels() {
+    const a = active();
+    const direct = async () => {
+      if (a.P.kind === 'gemini') {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(a.key)}`);
+        if (!r.ok) throw new Error(await failMsg(r, 'Google Gemini'));
+        return ((await r.json()).models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace(/^models\//, ''));
+      }
+      if (a.P.kind === 'anthropic') {
+        const r = await fetch('https://api.anthropic.com/v1/models?limit=100', { headers: { 'x-api-key': a.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' } });
+        if (!r.ok) throw new Error(await failMsg(r, 'Anthropic'));
+        return ((await r.json()).data || []).map(m => m.id);
+      }
+      if (!a.base) throw new Error('Add your endpoint URL first.');
+      const r = await fetch(`${a.base}/models`, { headers: a.key ? { Authorization: `Bearer ${a.key}` } : {} });
+      if (!r.ok) throw new Error(await failMsg(r, a.P.label.split(' (')[0]));
+      return ((await r.json()).data || []).map(m => m.id).sort();
+    };
+    if (!a.key && a.id !== 'custom' && a.id !== 'openrouter') {
+      if ((serverInfo?.providers || []).some(x => x.id === a.id)) return serverModels(a, '');
+      throw new Error('Paste your API key first, then load models.');
+    }
+    if (a.P.direct) { try { return await direct(); } catch (e) { if (a.id === 'custom' || !(e instanceof TypeError)) throw e; } }
+    return serverModels(a, a.key);
+  }
+  async function serverModels(a, userKey) {
+    const r = await fetch('/api/brain', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'models', provider: a.id, userKey }) });
+    if (!r.ok) throw new Error(await failMsg(r, a.P.label.split(' (')[0]));
+    return (await r.json()).models || [];
   }
 
   /* ---------- smart extraction: show only the prompt ---------- */

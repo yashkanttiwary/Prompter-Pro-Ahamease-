@@ -18,12 +18,17 @@ The Brain generates prompts the way the original Ahamease app did, using your wh
 - **Composer:** attach text files, Fix & Complete, voice input, suggestions, New Chat; save any generated prompt to "My generated" in the library.
 - **Adapt with Brain:** from any prompt in the library, tailor it to a new task.
 
-### Gemini key
+### AI provider and key
 
-Two ways, use either or both:
+Open **Settings** (top right of the page, or the gear in the Brain). Pick any provider, paste a key, type any model name or press **Load models** for the live list, then **Test connection** and **Save**.
 
-1. **Server key (works for every visitor):** in Vercel, open the project, go to Settings, Environment Variables, and add `GEMINI_API_KEY` (optional: `GEMINI_MODEL`, default `gemini-3.8-flash`; `BRAIN_RATE_LIMIT`, default 12 requests per 10 minutes per visitor). Redeploy. The key stays on the server (`api/brain.js`).
-2. **Settings key (per browser):** click the gear in the Brain and paste a key. It is stored in that browser and sent directly to Google.
+Supported: Google Gemini, Anthropic Claude, OpenAI, OpenRouter (hundreds of models with one key), Groq, DeepSeek, Mistral, xAI Grok, Together AI, and any custom OpenAI-compatible endpoint (Ollama, LM Studio, vLLM, Azure and others).
+
+- Gemini, Claude, OpenRouter and custom endpoints are called directly from the browser.
+- OpenAI, Groq, DeepSeek, Mistral, xAI and Together block browser calls, so `api/brain.js` relays those requests, forwarding the key for that request only without storing it.
+- Keys are saved per provider in the visitor's browser.
+
+**Server keys (optional, lets visitors generate without a key):** in Vercel, open the project, go to Settings, Environment Variables, and add any of `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`, `XAI_API_KEY`, `TOGETHER_API_KEY`. Optional default models: `GEMINI_MODEL`, `OPENAI_MODEL` and so on. `BRAIN_RATE_LIMIT` sets requests per 10 minutes per visitor (default 12). Redeploy after adding.
 
 ## Features
 

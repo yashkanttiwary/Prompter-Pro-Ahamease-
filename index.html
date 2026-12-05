@@ -18,6 +18,10 @@
   <header class="topbar">
     <a class="wordmark" href="/" aria-label="Ahamease Prompt Library, home">Ahamease</a>
     <nav class="top-actions" aria-label="Library actions">
+      <button class="ghost" id="topSettings" type="button" title="Choose your AI provider, model and API key">
+        <span class="key-dot" id="keyDot" aria-hidden="true"></span>
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg><span>Settings</span>
+      </button>
       <button class="ghost" id="exportBtn" type="button" title="Download every prompt as one text file">
         <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14"/></svg><span>Export all</span>
       </button>
@@ -49,6 +53,7 @@
         <input id="search" type="search" autocomplete="off" spellcheck="false" placeholder="Search 163 prompts by name, purpose or any phrase inside them">
         <kbd class="kbd" aria-hidden="true">/</kbd>
       </div>
+      <button class="model-chip" id="modelChip" type="button"></button>
       <div class="chips" id="ideaChips" aria-label="Ideas to try with the Brain"></div>
       <div class="chips" id="chips" aria-label="Jump to a category" hidden></div>
     </section>
@@ -194,28 +199,50 @@
   </dialog>
 
   <dialog class="modal" id="settingsModal" aria-labelledby="settingsTitle">
-    <form class="modal-card" method="dialog" id="settingsForm">
+    <form class="modal-card" method="dialog" id="settingsForm" autocomplete="off">
       <h2 id="settingsTitle">Settings</h2>
-      <p class="modal-text">Enter your Gemini API key. Your key is stored locally in your browser and sent only to Google, not to our servers.</p>
-      <p class="settings-state" id="keyState"></p>
-      <label class="modal-field">Gemini API Key
-        <input id="brainKey" type="password" autocomplete="off" spellcheck="false" placeholder="Enter your API key">
+      <p class="modal-text">Pick any AI provider and model, paste your API key, and start creating. Keys are stored only in this browser.</p>
+      <p class="settings-state" id="keyState" aria-live="polite"></p>
+
+      <label class="modal-field">AI provider
+        <select id="aiProvider"></select>
       </label>
+      <p class="modal-hint" id="providerHint"></p>
+
+      <label class="modal-field" id="baseField" hidden>Endpoint URL (OpenAI-compatible)
+        <input id="aiBase" type="url" spellcheck="false" placeholder="https://your-server.example.com/v1">
+      </label>
+
+      <label class="modal-field">API key
+        <span class="key-input">
+          <input id="aiKey" type="password" spellcheck="false" placeholder="Paste your API key">
+          <button type="button" class="key-eye" id="keyEye" aria-label="Show key" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+        </span>
+      </label>
+
       <label class="modal-field">Model
-        <select id="brainModel">
-          <option value="gemini-3.8-flash">Gemini 3.8 Flash (best quality)</option>
-          <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (fastest)</option>
-        </select>
+        <span class="model-input">
+          <input id="aiModel" list="modelList" spellcheck="false" placeholder="Type any model name or load the list">
+          <button type="button" class="ghost small" id="loadModels">Load models</button>
+        </span>
+        <datalist id="modelList"></datalist>
       </label>
+
+      <div class="test-row">
+        <button type="button" class="ghost small" id="testConn">Test connection</button>
+        <span class="test-result" id="testResult" aria-live="polite"></span>
+      </div>
+
       <details class="modal-more">
         <summary>Master Brain prompt</summary>
-        <p class="modal-text">This is the instruction the Brain runs on. Edits are saved in this browser only.</p>
+        <p class="modal-text">The instruction the Brain runs on. Edits are saved in this browser only.</p>
         <textarea id="masterEdit" rows="10" spellcheck="false"></textarea>
         <button class="ghost small" type="button" id="masterReset">Restore the original master prompt</button>
       </details>
       <label class="check-row"><input type="checkbox" id="showLogs"> Show the Brain's internal logs (confidence, assumptions, decision log) in this browser</label>
+
       <div class="modal-actions">
-        <button class="ghost" type="button" id="brainKeyClear">Remove key</button>
+        <button class="ghost" type="button" id="brainKeyClear">Remove this key</button>
         <span class="spacer"></span>
         <button class="ghost" type="button" id="settingsCancel">Cancel</button>
         <button class="primary" type="button" id="brainKeySave">Save</button>
