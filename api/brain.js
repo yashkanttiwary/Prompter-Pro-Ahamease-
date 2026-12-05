@@ -118,7 +118,7 @@ module.exports = async function handler(req, res) {
   catch { return json(res, 502, { error: `Could not reach ${id}. Try again.` }); }
   if (!up.ok || !up.body) {
     let detail = ''; try { const j = await up.json(); detail = j.error?.message || j.message || ''; } catch { /* ignore */ }
-    return json(res, up.status === 429 ? 429 : up.status === 401 || up.status === 403 ? 401 : 502, { error: `${id} returned ${up.status}${detail ? ': ' + detail : ''}` });
+    return json(res, up.status === 429 ? 429 : up.status === 401 || up.status === 403 ? 401 : 502, { error: detail || `${id} returned ${up.status}`, upstreamStatus: up.status });
   }
 
   res.statusCode = 200;

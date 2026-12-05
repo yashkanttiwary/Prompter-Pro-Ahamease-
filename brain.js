@@ -272,7 +272,7 @@
   $('testConn').onclick = async () => {
     const btn = $('testConn'); btn.disabled = true; $('testResult').className = 'test-result'; $('testResult').textContent = 'Testing…';
     try {
-      const out = await withDraft(() => stream('Reply with exactly: OK', [{ role: 'user', parts: [{ text: 'Say OK.' }] }], () => {}));
+      const out = await withDraft(() => stream('Reply with exactly: OK', [{ role: 'user', parts: [{ text: 'Say OK.' }] }], () => {}, { noFallback: true }));
       $('testResult').className = 'test-result ok'; $('testResult').textContent = `Connected. The model replied: "${out.trim().slice(0, 40)}"`;
     } catch (e) { $('testResult').className = 'test-result bad'; $('testResult').textContent = e.message; }
     finally { btn.disabled = false; controller = null; }
@@ -415,9 +415,17 @@ ${refsText || 'None matched strongly; rely on the category standard and the mast
 
     const el = bubble('assistant', `<div class="generating"><span class="spinner" aria-hidden="true"></span><span>Generating...</span></div>${refs.length ? `<p class="drew">Drawing on ${refs.map(r => `<a href="#p=${r.p.id}" data-ref="${r.p.id}">${esc(r.p.title)}</a>`).join(', ')}</p>` : ''}`, 'streaming');
     try {
-      const full = await stream(system, history, t => renderStreaming(el, t));
+      lastUsed = null;
+      const onSwitch = (from, to, why) => {
+        const g = el.querySelector('.msg-body');
+        g.innerHTML = `<div class="generating"><span class="spinner" aria-hidden="true"></span><span>${esc(from)} ${esc(why)}. Switching to ${esc(to)}...</span></div>`;
+      };
+      const full = await stream(system, history, t => renderStreaming(el, t), { onSwitch });
       history.push({ role: 'model', parts: [{ text: full }] });
       renderFinal(el, full, refs);
+      if (lastUsed && lastUsed.used !== lastUsed.requested) {
+        el.querySelector('.msg-body').insertAdjacentHTML('beforeend', `<p class="note fallback-note">${esc(lastUsed.requested)} was unavailable, so this answer used <b>${esc(lastUsed.used)}</b>. Your chosen model will be tried again in a few minutes.</p>`);
+      }
     } catch (err) {
       history.pop();
       if (err.name === 'AbortError') el.remove();
@@ -425,10 +433,57 @@ ${refsText || 'None matched strongly; rely on the category standard and the mast
     } finally { busy = false; setThinking(false); controller = null; updateComposer(); }
   }
 
-  async function stream(system, contents, onText) {
+  /* ---------- auto-fallback to the next best model ---------- */
+  const busyUntil = {};   // model -> timestamp; skip busy models for 10 minutes this session
+  let lastUsed = null;
+  const NOT_CHAT = /(embed|tts|image|imagen|veo|lyria|live|audio|aqa|learnlm|robotics|computer-use|native|transcri|moderation|whisper|dall-e|realtime|guard|rerank|codex|search-preview|-001$)/i;
+  function modelScore(m) {
+    const n = m.toLowerCase(); if (NOT_CHAT.test(n)) return -1;
+    let v = parseFloat((n.match(/(\d+(?:\.\d+)?)/) || [])[1] || '0'); if (v > 50) v = 0;
+    const tier = /opus|[-_]pro\b|pro$|astra|ultra|large|max/.test(n) ? 3 : /haiku|lite|luna|mini|small|nano|tiny|\b\d+b\b/.test(n) ? 1 : 2;
+    const pen = /preview|exp|beta|alpha/.test(n) ? 0.6 : 0;
+    return v * 10 + tier * 3 - pen;
+  }
+  function retryable(e) {
+    const msg = String(e.message || '');
+    if ([401, 403].includes(e.status) || /api key|apikey|unauthor|permission denied|invalid.*key|billing/i.test(msg)) return false;
+    return [404, 408, 429, 500, 502, 503, 504, 529].includes(e.status) || /high demand|overload|unavailable|resource.?exhausted|try again later|capacity|temporar|not found|does not exist|deprecated|no longer|quota|rate.?limit|empty response/i.test(msg);
+  }
+  async function candidates(a) {
+    const c = cfg(); let list = (c.cache || {})[a.id];
+    if (!list || !list.length) {
+      try { list = await Promise.race([fetchModels(), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 6000))]); c.cache = c.cache || {}; c.cache[a.id] = list; saveCfg(c); }
+      catch { list = []; }
+    }
+    return [...new Set([...a.P.models, ...list])].filter(m => modelScore(m) >= 0).sort((x, y) => modelScore(y) - modelScore(x));
+  }
+  async function stream(system, contents, onText, opts = {}) {
     controller = new AbortController();
     const a = active();
     const messages = contents.map(c => ({ role: c.role === 'model' ? 'assistant' : 'user', content: c.parts[0].text }));
+    const tried = [];
+    let model = a.model;
+    if (!opts.noFallback && busyUntil[model] > Date.now()) {
+      const alt = (await candidates(a)).find(m => m !== model && !(busyUntil[m] > Date.now()));
+      if (alt) { opts.onSwitch?.(model, alt, 'was busy a moment ago'); model = alt; }
+    }
+    for (;;) {
+      tried.push(model);
+      try {
+        const text = await once({ ...a, model }, system, messages, onText);
+        lastUsed = { requested: a.model, used: model, provider: a.P.label.split(' (')[0] };
+        return text;
+      } catch (e) {
+        if (opts.noFallback || e.name === 'AbortError' || !retryable(e) || tried.length >= 4) throw e;
+        if (/high demand|overload|unavailable|capacity|429|503|529|exhausted|quota|rate/i.test(e.message + ' ' + e.status)) busyUntil[model] = Date.now() + 10 * 60 * 1000;
+        const next = (await candidates(a)).find(m => !tried.includes(m) && !(busyUntil[m] > Date.now()));
+        if (!next) throw e;
+        opts.onSwitch?.(model, next, /not found|does not exist|404/i.test(e.message + e.status) ? 'is not available on this key' : 'is busy right now');
+        model = next;
+      }
+    }
+  }
+  async function once(a, system, messages, onText) {
     const serverHas = (serverInfo?.providers || []).some(x => x.id === a.id);
     if (!a.key && !(a.id === 'custom' && a.base) && serverHas) return viaServer(a, system, messages, onText, '');
     if (a.P.direct) {
@@ -438,12 +493,15 @@ ${refsText || 'None matched strongly; rely on the category standard and the mast
     return viaServer(a, system, messages, onText, a.key);
   }
   async function failMsg(res, label) {
-    let msg = '';
-    try { const j = await res.json(); msg = j.error?.message || j.error || j.message || ''; } catch { /* ignore */ }
-    if (res.status === 401 || res.status === 403 || /api key|apikey|unauthor|invalid.*key/i.test(msg)) return `${label} rejected the API key (${res.status}). Check the key in Settings.${msg ? ' ' + msg : ''}`;
-    if (res.status === 404) return `${label} could not find that model (404). Pick another model in Settings.${msg ? ' ' + msg : ''}`;
-    if (res.status === 429) return msg || `${label} rate limit reached. Wait a moment and try again.`;
-    return msg ? `${label}: ${msg}` : `${label} returned an error (${res.status}).`;
+    let msg = '', up = 0;
+    try { const j = await res.json(); msg = j.error?.message || (typeof j.error === 'string' ? j.error : '') || j.message || ''; up = j.upstreamStatus || 0; } catch { /* ignore */ }
+    const status = up || res.status;
+    let text;
+    if (status === 401 || status === 403 || /api key|apikey|unauthor|invalid.*key/i.test(msg)) text = `${label} rejected the API key (${status}). Check the key in Settings.${msg ? ' ' + msg : ''}`;
+    else if (status === 404) text = `${label} could not find that model (404).${msg ? ' ' + msg : ''}`;
+    else if (status === 429) text = msg || `${label} rate limit reached.`;
+    else text = msg ? `${label}: ${msg}` : `${label} returned an error (${status}).`;
+    return Object.assign(new Error(text), { status });
   }
   async function readSSE(res, pick, onText) {
     const reader = res.body.getReader(), dec = new TextDecoder();
@@ -489,14 +547,14 @@ ${refsText || 'None matched strongly; rely on the category standard and the mast
       res = await fetch(`${a.base}/chat/completions`, { method: 'POST', signal: controller.signal, headers, body: JSON.stringify({ model: a.model, stream: true, messages: [{ role: 'system', content: system }, ...messages] }) });
       pick = j => j.choices?.[0]?.delta?.content || '';
     }
-    if (!res.ok || !res.body) throw new Error(await failMsg(res, label));
+    if (!res.ok || !res.body) throw await failMsg(res, label);
     return readSSE(res, pick, onText);
   }
   async function viaServer(a, system, messages, onText, userKey) {
     const res = await fetch('/api/brain', { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ provider: a.id, model: a.model, system, messages, userKey }) });
     if (res.status === 404) throw new Error('The site server is not reachable. Use a provider that allows browser calls (Gemini, Claude, OpenRouter) or try again later.');
-    if (!res.ok || !res.body) throw new Error(await failMsg(res, a.P.label.split(' (')[0]));
+    if (!res.ok || !res.body) throw await failMsg(res, a.P.label.split(' (')[0]);
     return readSSE(res, j => j.t || '', onText);
   }
   async function fetchModels() {
@@ -504,17 +562,17 @@ ${refsText || 'None matched strongly; rely on the category standard and the mast
     const direct = async () => {
       if (a.P.kind === 'gemini') {
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(a.key)}`);
-        if (!r.ok) throw new Error(await failMsg(r, 'Google Gemini'));
+        if (!r.ok) throw await failMsg(r, 'Google Gemini');
         return ((await r.json()).models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace(/^models\//, ''));
       }
       if (a.P.kind === 'anthropic') {
         const r = await fetch('https://api.anthropic.com/v1/models?limit=100', { headers: { 'x-api-key': a.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' } });
-        if (!r.ok) throw new Error(await failMsg(r, 'Anthropic'));
+        if (!r.ok) throw await failMsg(r, 'Anthropic');
         return ((await r.json()).data || []).map(m => m.id);
       }
       if (!a.base) throw new Error('Add your endpoint URL first.');
       const r = await fetch(`${a.base}/models`, { headers: a.key ? { Authorization: `Bearer ${a.key}` } : {} });
-      if (!r.ok) throw new Error(await failMsg(r, a.P.label.split(' (')[0]));
+      if (!r.ok) throw await failMsg(r, a.P.label.split(' (')[0]);
       return ((await r.json()).data || []).map(m => m.id).sort();
     };
     if (!a.key && a.id !== 'custom' && a.id !== 'openrouter') {
@@ -526,7 +584,7 @@ ${refsText || 'None matched strongly; rely on the category standard and the mast
   }
   async function serverModels(a, userKey) {
     const r = await fetch('/api/brain', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'models', provider: a.id, userKey }) });
-    if (!r.ok) throw new Error(await failMsg(r, a.P.label.split(' (')[0]));
+    if (!r.ok) throw await failMsg(r, a.P.label.split(' (')[0]);
     return (await r.json()).models || [];
   }
 
