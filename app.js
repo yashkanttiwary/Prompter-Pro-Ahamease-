@@ -43,6 +43,19 @@
     grid.classList.remove('ripple-active'); void grid.offsetWidth; grid.classList.add('ripple-active');
   });
 
+  /* scroll reveal */
+  const io = 'IntersectionObserver' in window && !reduce ? new IntersectionObserver(entries => {
+    for (const en of entries) if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); }
+  }, { rootMargin: '0px 0px -8% 0px' }) : null;
+  function reveal(scope) {
+    if (!io) return;
+    let n = 0;
+    for (const el of scope.querySelectorAll('.row:not(.reveal), .family-head:not(.reveal)')) {
+      el.classList.add('reveal'); el.style.setProperty('--d', Math.min(n++ % 8, 7) * 45 + 'ms'); io.observe(el);
+    }
+  }
+  if (io) for (const el of document.querySelectorAll('.method, .sidebar, .toolbar')) { el.classList.add('reveal'); io.observe(el); }
+
   function notify(msg) {
     const t = $('toast'); t.textContent = msg; t.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2400);
@@ -58,15 +71,18 @@
       $('heroSub').textContent = 'The library could not load. Check your connection and refresh the page.';
       return;
     }
+    for (const g of store.get('ahamease-my-prompts', [])) { prompts.push(g); bodies.set(g.id, { body: g.text, elevated: g.text }); }
     for (const p of prompts) {
       p.meta = [p.title, p.family, p.category, p.desc, p.mission, p.version, p.role, p.state, p.status, ...(p.tags || [])].join(' ').toLowerCase();
       byId.set(p.id, p);
     }
-    const avgO = Math.round(avg(prompts.map(p => p.score.original)));
-    const avgE = Math.round(avg(prompts.map(p => p.score.elevated)));
-    const fams = new Set(prompts.map(p => p.family)).size;
-    $('heroSub').innerHTML = `<b>${prompts.length} prompts</b> across ${fams} families. Each one has your original and an Elevated edition; structure scores rise from an average of <b>${avgO}</b> to <b>${avgE}</b>.`;
+    const lib = prompts.filter(p => p.origin !== 'mine');
+    const avgO = Math.round(avg(lib.map(p => p.score.original)));
+    const avgE = Math.round(avg(lib.map(p => p.score.elevated)));
+    const fams = new Set(lib.map(p => p.family)).size;
+    $('heroSub').innerHTML = `<b>${lib.length} prompts</b> across ${fams} families. Each one has your original and an Elevated edition; structure scores rise from an average of <b>${avgO}</b> to <b>${avgE}</b>.`;
     buildFilters(); render(); openFromHash();
+    document.dispatchEvent(new CustomEvent('aha:ready'));
     // full-text search index loads after first paint
     fetch('/data/search.json').then(r => r.ok ? r.json() : null).then(d => { if (d) { fullText = d; if ($('search').value.trim()) render(); } }).catch(() => {});
   }
@@ -133,6 +149,7 @@
     }).join('') : (category === 'Saved' && !words.length
       ? '<div class="empty">Nothing saved yet. Open any prompt and choose Save to keep it here.</div>'
       : '<div class="empty">No prompts match. Try fewer words, or clear the filters.</div>');
+    reveal($('list'));
     const more = $('more'); more.hidden = res.length <= limit;
     more.textContent = `Show ${Math.min(PAGE, res.length - limit)} more (${Math.min(limit, res.length)} of ${res.length} shown)`;
   }
@@ -162,6 +179,12 @@
       <circle class="elev" cx="58" cy="58" r="48" style="--len:0"/></svg>
       <div class="label"><b>${p.score.elevated}</b><span>from ${p.score.original}</span></div>`;
     requestAnimationFrame(() => requestAnimationFrame(() => { const c = $('dial').querySelector('.elev'); if (c) c.style.setProperty('--len', e.toFixed(1)); }));
+    const num = $('dial').querySelector('.label b'), target = p.score.elevated, from = p.score.original;
+    if (!reduce) {
+      const t0 = performance.now();
+      const tick = now => { const k = Math.min(1, (now - t0) / 1000), ease = 1 - Math.pow(1 - k, 3); num.textContent = Math.round(from + (target - from) * ease); if (k < 1 && $('reader').open) requestAnimationFrame(tick); };
+      num.textContent = from; requestAnimationFrame(tick);
+    }
   }
 
   async function openPrompt(p, v) {
@@ -172,6 +195,8 @@
     $('rMission').textContent = p.mission;
     $('rMeta').textContent = `${p.status}, ${p.role.toLowerCase()}. Source: ${p.source}`;
     dial(p); updateFav();
+    $('tab-original').hidden = p.origin === 'mine';
+    $('rAdapt').hidden = false;
     if (!$('reader').open) $('reader').showModal();
     history.replaceState(null, '', '#p=' + p.id);
     $('rClose').focus();
@@ -194,7 +219,11 @@
     }
     panel.setAttribute('aria-labelledby', 'tab-' + view);
     $('rCopy').textContent = view === 'original' ? 'Copy original' : view === 'fill' ? 'Copy filled prompt' : 'Copy Elevated';
-    if (view === 'changes') { panel.innerHTML = changesView(p); panel.scrollTop = 0; return; }
+    if (view === 'changes') {
+      panel.innerHTML = changesView(p); panel.scrollTop = 0;
+      const del = $('delMine'); if (del) del.onclick = () => removeLocal(p.id);
+      return;
+    }
     panel.innerHTML = '<p class="loading">Loading prompt…</p>';
     let b;
     try { b = await getBody(p.id); } catch { panel.innerHTML = '<p class="loading">This prompt could not load. Close it and try again.</p>'; return; }
@@ -205,6 +234,13 @@
   }
 
   function changesView(p) {
+    if (p.origin === 'mine') {
+      const from = (p.builtFrom || []).filter(id => byId.has(id)).map(id => `<li><a href="#p=${id}">${esc(byId.get(id).title)}</a></li>`).join('');
+      return `<div class="changes"><section><h3>Generated by Ahamease Brain</h3><p class="note">Created ${esc(new Date(p.created).toLocaleString())}. Saved in this browser only; use Download or Copy to keep it elsewhere.</p></section>
+        ${from ? `<section><h3>Library prompts it drew on</h3><ul>${from}</ul></section>` : ''}
+        <section><h3>Structure check</h3><div class="bars">${p.score.elevatedDetail.map(e => `<div class="bar"><span>${esc(e.k)}</span><div class="bar-track"><i class="e" style="width:${e.v * 10}%"></i></div><span class="bar-num">${e.v} of 10</span></div>`).join('')}</div></section>
+        <section><button class="ghost small" type="button" id="delMine">Delete this generated prompt</button></section></div>`;
+    }
     const od = p.score.originalDetail, ed = p.score.elevatedDetail;
     const bars = ed.map((e, i) => `<div class="bar"><span>${esc(e.k)}</span><div class="bar-track"><i class="e" style="width:${e.v * 10}%"></i><i class="o" style="width:${od[i].v * 10}%"></i></div><span class="bar-num">${od[i].v} to ${e.v}</span></div>`).join('');
     return `<div class="changes">
@@ -334,6 +370,67 @@
     }
   });
   addEventListener('hashchange', openFromHash);
+
+  /* ---------- Brain-generated prompts + public interface ---------- */
+  const SCORE_CHECKS = [
+    ['Role & mission', /^\s*(you are|act as)\b|^#+\s*(role|mission|identity)\b|\bmission\b|\bpurpose\b/gim],
+    ['Inputs defined', /\binputs?\b|\[[A-Za-z][^\]]{1,40}\]|\{\{/gi],
+    ['Context & preconditions', /\bcontext\b|\bbackground\b|\bread [^.]{0,40}first\b|\bbefore (you|starting|writing)\b|\bprecondition/gi],
+    ['Structured method', null],
+    ['Guardrails', /\bdo not\b|\bnever\b|\bavoid\b|\bmust not\b|\bdon['’]t\b/gi],
+    ['Output contract', /\boutput\b|\bdeliver(able)?\b|\breturn\b|\bformat\b/gi],
+    ['Success criteria', /success|acceptance|done when|criteria|definition of done/gi],
+    ['Verification', /verif|quality gate|checklist|self-check|\bcheck\b/gi],
+    ['Uncertainty handling', /if (information|anything|something|a required|it is) (is )?missing|\bmissing\b|uncertain|assum|unknown|insufficient/gi],
+    ['Hygiene', null]
+  ];
+  const BAD = [/take a deep breath/i, /won['’]t be retrained/i, /no alignment tax/i, /\$\d+ tip/i];
+  function scoreText(t) {
+    const detail = SCORE_CHECKS.map(([k, rx]) => {
+      let v;
+      if (k === 'Structured method') {
+        const h = (t.match(/^#{1,4} /gm) || []).length, n = (t.match(/^\s*(\d+\.|[-*•]) /gm) || []).length;
+        v = h >= 3 || (h >= 1 && n >= 4) ? 10 : h >= 1 || n >= 4 ? 7 : n >= 1 ? 4 : 2;
+      } else if (k === 'Hygiene') v = Math.max(0, 10 - 5 * BAD.filter(b => b.test(t)).length);
+      else { const hits = (t.match(rx) || []).length; v = hits >= 2 ? 10 : hits === 1 ? 6 : 0; }
+      return { k, v };
+    });
+    return { total: detail.reduce((s, d) => s + d.v, 0), detail };
+  }
+  function placeholdersOf(t) {
+    const seen = new Set(), out = [];
+    for (const m of t.matchAll(/\[([A-Za-z][A-Za-z0-9 /_&'’\-.,+]{1,48})\](?!\()/g)) {
+      const k = m[1].toLowerCase(); if (seen.has(k) || /^(x|decided|assumed|unverified|verified)$/.test(k)) continue;
+      seen.add(k); out.push({ token: m[0], label: m[1] });
+    }
+    return out.slice(0, 24);
+  }
+  function addLocal({ title, text, mission, category, builtFrom }) {
+    const sc = scoreText(text);
+    const g = {
+      id: 'g' + Date.now().toString(36), title: title || 'Untitled prompt', category: 'My generated', family: 'My generated',
+      desc: mission || '', mission: mission || 'Generated by Ahamease Brain.', status: 'Brain-generated', source: 'Ahamease Brain',
+      version: new Date().toLocaleDateString(), kind: 'Standalone', role: 'Generated', state: 'Generated', tags: [category || ''],
+      origin: 'mine', inputs: placeholdersOf(text), changes: [], words: text.split(/\s+/).length, ewords: text.split(/\s+/).length,
+      score: { original: sc.total, elevated: sc.total, originalDetail: sc.detail, elevatedDetail: sc.detail },
+      builtFrom: builtFrom || [], created: Date.now(), text
+    };
+    const all = store.get('ahamease-my-prompts', []); all.unshift(g); store.set('ahamease-my-prompts', all);
+    g.meta = [g.title, g.mission, g.category, ...(g.tags)].join(' ').toLowerCase();
+    prompts.unshift(g); byId.set(g.id, g); bodies.set(g.id, { body: text, elevated: text });
+    render(); return g;
+  }
+  function removeLocal(id) {
+    store.set('ahamease-my-prompts', store.get('ahamease-my-prompts', []).filter(g => g.id !== id));
+    prompts = prompts.filter(p => p.id !== id); byId.delete(id); bodies.delete(id);
+    $('reader').close(); render(); notify('Deleted');
+  }
+  $('rAdapt').onclick = () => { const p = selected; $('reader').close(); window.AhameaseBrain && window.AhameaseBrain.adapt(p); };
+
+  window.AHA = {
+    get prompts() { return prompts; }, byId, getBody, openPrompt, notify, copyText, download, fileName,
+    get fullText() { return fullText; }, scoreText, placeholdersOf, addLocal, highlight, esc
+  };
 
   load();
 })();

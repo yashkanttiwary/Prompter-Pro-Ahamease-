@@ -2,6 +2,7 @@
 import json, os, sys, re
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from missions import MISSIONS
+from modules import M, GENERIC
 src, out = sys.argv[1], sys.argv[2]
 data = json.load(open(src, encoding="utf-8"))
 os.makedirs(os.path.join(out, "p"), exist_ok=True)
@@ -17,3 +18,8 @@ for p in data:
 json.dump(catalog, open(os.path.join(out, "catalog.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 json.dump(search, open(os.path.join(out, "search.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 print("catalog", os.path.getsize(os.path.join(out, "catalog.json")), "search", os.path.getsize(os.path.join(out, "search.json")))
+
+mods = {k: v for k, v in M.items() if v}
+mods["_generic"] = GENERIC
+json.dump(mods, open(os.path.join(out, "modules.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+print("modules", len(mods))
