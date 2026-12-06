@@ -133,13 +133,17 @@
 
   $('studioForm').addEventListener('submit', e => {
     e.preventDefault(); const t = $('studioInput').value.trim();
+    if (busy && t && !fixing) { if (steer(t)) { $('studioInput').value = ''; autosize($('studioInput')); updateComposer(); } return; }
     if ((!t && !attachments.length) || busy || fixing) return;
     $('studioInput').value = ''; autosize($('studioInput')); updateComposer(); send(t);
   });
   function updateComposer() {
     const typing = $('studioInput').value.trim().length > 0;
     $('fixWrap').classList.toggle('show', typing);
-    $('studioSend').disabled = busy || !!fixing || (!typing && !attachments.length);
+    $('studioSend').disabled = !!fixing || (busy ? !typing : (!typing && !attachments.length));
+    $('studioSend').classList.toggle('busy', busy && !typing);
+    $('studioSend').setAttribute('aria-label', busy ? 'Add this to the run in progress' : 'Send message');
+    $('studioInput').placeholder = busy ? 'Add an instruction while the Brain works. It applies from the next step.' : 'Describe the prompt you want to create...';
   }
 
   /* ---------- attachments (text files) ---------- */
@@ -513,7 +517,7 @@ ${cat}`;
   }
 
   /* ---------- stage 0a: understand the task ---------- */
-  async function understand(context) {
+  async function understand(context, prefix) {
     const sys = `You are the first stage of Ahamease Brain: understanding the task. Read the user's request and conversation carefully and work out what they actually want to accomplish. Do not solve it, research it or write the prompt yet.
 
 Write only these sections, specific and concise, no preamble, under 380 words. Format: plain text, each label exactly as written followed by its content on the same line (for example 'NORTH STAR: …'); no markdown bold, headings or bullets before the labels.
@@ -525,12 +529,12 @@ DOMAIN: the field(s) this belongs to.
 CONSTRAINTS: explicit ones, then implied ones (brand, language, length, platform, compliance).
 CONTEXT THE EXECUTING AI WILL NEED: the model that runs this prompt knows nothing except what the prompt tells it. List every piece of context it needs to do excellent work first try: background, audience, purpose and why it matters, brand or voice, inputs and how to use them, domain knowledge it would not reliably apply on its own, definitions, constraints with reasons, examples or exemplars, edge cases, the quality bar.
 AMBIGUITIES: what is unclear and would change the result, or 'none'.`;
-    const out = await stream(sys, [{ role: 'user', parts: [{ text: clip(context, 8000) }] }], () => {});
+    const out = await stream(sys, [{ role: 'user', parts: [{ text: clip(context, 8000) }] }], () => {}, { resume: true, prefix });
     return stripMeta(out).trim();
   }
 
   /* ---------- stage 0: envision the pinnacle outcome ---------- */
-  async function envision(context, understanding) {
+  async function envision(context, understanding, prefix) {
     const sys = `You are the envisioning stage of Ahamease Brain. Before any research, planning or writing, sit with the user's task and think deeply about the pinnacle outcome: the best possible result this task could produce, for the person who will use it and for the audience that will experience the end product.
 
 Think beyond the literal request: what is the user ultimately trying to achieve, what would make the result remarkable rather than competent, and what would a world-class practitioner in this field produce?
@@ -541,7 +545,7 @@ WHAT THE BEST RESULT DOES: 3 to 5 bullets on its effect on the user and the end 
 QUALITIES THAT MAKE IT EXCEPTIONAL: 4 to 7 concrete bullets.
 WHAT MEDIOCRE LOOKS LIKE: 3 bullets describing the generic version to avoid.
 SIGNS WE HIT IT: 3 checkable signs.`;
-    const out = await stream(sys, [{ role: 'user', parts: [{ text: clip(context, 6000) + (understanding ? `\n\nTASK UNDERSTANDING (from the previous stage):\n${clip(understanding, 2500)}` : '') }] }], () => {});
+    const out = await stream(sys, [{ role: 'user', parts: [{ text: clip(context, 6000) + (understanding ? `\n\nTASK UNDERSTANDING (from the previous stage):\n${clip(understanding, 2500)}` : '') }] }], () => {}, { resume: true, prefix });
     return stripMeta(out).trim();
   }
 
@@ -775,7 +779,7 @@ ${skills}`;
     const web = researchMode() !== 'off' && SEARCH_PROVIDERS[active_id()];
     const list = STAGES.filter(s => (deep || s[0] !== 'critic') && (web || s[0] !== 'research'));
     runStage(active);
-    const t = id => run && run.took[id] ? clock(run.took[id]) : id === active && run ? clock(Date.now() - run.stageStart) : '';
+    const t = id => run && run.took[id] ? clock(run.took[id]) : id === active && run ? clock(Date.now() - run.stageStart) : done.includes(id) ? 'kept' : '';
     setTimeout(runPaint, 0);
     return `<ol class="stages">${list.map(([id, label]) => `<li class="${done.includes(id) ? 'done' : id === active ? 'active' : ''}"><span class="stage-dot" aria-hidden="true"></span><span class="stage-name">${label}</span><span class="stage-time">${t(id)}</span></li>`).join('')}</ol>${extra}`;
   }
@@ -813,40 +817,59 @@ ${skills}`;
     const dp = plan.depth ? `<span class="pchip depth" title="${esc(plan.depth_why || '')}">Depth: ${esc(depthText(plan))}</span>` : '';
     return `<div class="plan-chips">${dp}${rs}${sk.map(n => `<span class="pchip skill">${esc(n)}</span>`).join('')}${tq.map(n => `<span class="pchip tech">${esc(n)}</span>`).join('')}${plan.references.map(r => `<a class="pchip ref" href="#p=${r.id}" data-ref="${r.id}" title="${esc(r.why || '')}">${esc(AHA.byId.get(r.id).title)}</a>`).join('')}</div>`;
   }
-  let lastFailed = null;
-  async function send(text, retryFiles) {
+  let lastFailed = null;   // checkpoint of a failed run: everything finished so far, so Retry continues instead of restarting
+  let current = null;      // checkpoint of the run in progress (notes the user adds mid-run go here)
+  const STAGE_IDS = ['understand', 'envision', 'research', 'route', 'draft', 'critic'];
+  const STAGE_KEPT = { understand: 'task understanding', envision: 'pinnacle outcome', research: 'web research', route: 'plan', draft: 'draft', critic: 'review' };
+  function keptSummary(cp) {
+    const parts = STAGE_IDS.filter(id => id in cp.done).map(id => STAGE_KEPT[id]);
+    for (const [id, t] of Object.entries(cp.partial)) if (t && !(id in cp.done)) parts.push(`a partial ${STAGE_KEPT[id]} (${wordCount(t).toLocaleString()} words)`);
+    return parts.length ? `Kept so far: ${parts.join(', ')}. Retry continues from there with whichever model you choose.` : '';
+  }
+  async function send(text, retryFiles, resumeCp) {
     if (busy) return;
-    if (!window.AHA) { document.addEventListener('aha:ready', () => send(text, retryFiles), { once: true }); return; }
-    const files = retryFiles || attachments.splice(0); renderAttachments();
-    if (!retryFiles) {
-      const shown = esc(text).replace(/\n/g, '<br>') + (files.length ? `<span class="sent-files">${files.map(f => `<span class="file-chip">${esc(f.name)}</span>`).join('')}</span>` : '');
-      bubble('user', `<p>${shown}</p>`); renderLanding();
+    if (!window.AHA) { document.addEventListener('aha:ready', () => send(text, retryFiles, resumeCp), { once: true }); return; }
+    let cp = resumeCp;
+    if (!cp) {
+      const files = retryFiles || attachments.splice(0); renderAttachments();
+      if (!retryFiles) {
+        const shown = esc(text).replace(/\n/g, '<br>') + (files.length ? `<span class="sent-files">${files.map(f => `<span class="file-chip">${esc(f.name)}</span>`).join('')}</span>` : '');
+        bubble('user', `<p>${shown}</p>`); renderLanding();
+      }
+      cp = { text, files, done: {}, partial: {}, notes: [], notesSeen: 0, stage: null };
     }
     lastFailed = null; switchSeen = new Set();
     if (!await hasKey()) { needKey(); return; }
-    busy = true; setThinking(true);
+    busy = true; current = cp; setThinking(true);
     const deep = store.get('ahamease-quality', 'deep') === 'deep';
-    const userText = text + files.map(f => `\n\nAttached file "${f.name}":\n<<<FILE\n${clip(f.text, 60000)}\nFILE>>>`).join('');
-    const webOn0 = researchMode() !== 'off' && Boolean(SEARCH_PROVIDERS[active().id]);
+    const d = cp.done;
+    const userText = cp.text + cp.files.map(f => `\n\nAttached file "${f.name}":\n<<<FILE\n${clip(f.text, 60000)}\nFILE>>>`).join('');
+    const notesText = () => cp.notes.length ? `\n\nADDED BY THE USER WHILE THE BRAIN WAS WORKING (apply all of these; a later note wins over an earlier one and over the original message where they conflict):\n${cp.notes.map((n, i) => `${i + 1}. ${n}`).join('\n')}` : '';
+    const fullUser = () => userText + notesText();
+    const webOn = researchMode() !== 'off' && Boolean(SEARCH_PROVIDERS[active().id]);
     const el = bubble('assistant', '', 'streaming');
-    runStart(el, STAGES.map(s => s[0]).filter(id => (deep || id !== 'critic') && (webOn0 || id !== 'research')));
-    el.querySelector('.msg-body').innerHTML = stagesHtml('understand', [], deep);
+    runStart(el, STAGE_IDS.filter(id => (deep || id !== 'critic') && (webOn || id !== 'research')));
     const body = () => el.querySelector('.msg-body');
+    const doneIds = () => STAGE_IDS.filter(id => id in d);
+    const head = () => (d.understand ? goalHtml(d.understand) : '') + (d.envision ? visionHtml(d.envision) : '');
+    const paint = (active, extra = '') => { body().innerHTML = stagesHtml(active, doneIds(), deep || active === 'critic', extra); scrollThread(); };
+    if (doneIds().length || Object.values(cp.partial).some(Boolean)) AHA.notify('Continuing from the work already done.', 4000);
     lastUsed = null;
     let pushed = false;
+    const syncHistory = () => { if (pushed) history[history.length - 1] = { role: 'user', parts: [{ text: fullUser() }] }; };
     try {
       await Promise.all([loadModules(), loadMaster(), loadSkills(), loadTechniques()]);
-      const webOn = researchMode() !== 'off' && Boolean(SEARCH_PROVIDERS[active().id]);
-      const context = [transcript(), 'USER: ' + userText].filter(Boolean).join('\n');
-      const understanding = await understand(context);
-      body().innerHTML = stagesHtml('envision', ['understand'], deep) + goalHtml(understanding); scrollThread();
-      const vision = await envision(context, understanding);
-      body().innerHTML = stagesHtml(webOn ? 'research' : 'route', ['understand', 'envision'], deep) + goalHtml(understanding) + visionHtml(vision); scrollThread();
-      const found = await research(context, vision, understanding);
-      body().innerHTML = stagesHtml('route', ['understand', 'envision', 'research'], deep) + goalHtml(understanding) + visionHtml(vision); scrollThread();
-      const plan = await route(userText, found, vision, understanding);
-      plan.research = found; plan.vision = vision; plan.understanding = understanding;
-      history.push({ role: 'user', parts: [{ text: userText }] }); pushed = true;
+      const context = () => [transcript(), 'USER: ' + fullUser()].filter(Boolean).join('\n');
+      if (!('understand' in d)) { cp.stage = 'understand'; paint('understand'); d.understand = await understand(context(), cp.partial.understand); delete cp.partial.understand; }
+      if (!('envision' in d)) { cp.stage = 'envision'; paint('envision', head()); d.envision = await envision(context(), d.understand, cp.partial.envision); delete cp.partial.envision; }
+      if (!('research' in d)) { cp.stage = 'research'; paint(webOn ? 'research' : 'route', head()); d.research = await research(context(), d.envision, d.understand); }
+      if (!('route' in d)) {
+        cp.stage = 'route'; paint('route', head());
+        const p = await route(fullUser(), d.research, d.envision, d.understand);
+        p.research = d.research; p.vision = d.envision; p.understanding = d.understand; d.route = p;
+      }
+      const plan = d.route, found = d.research;
+      history.push({ role: 'user', parts: [{ text: fullUser() }] }); pushed = true;
       if (plan.needs_questions) {
         const q = plan.questions.map((x, i) => `${i + 1}. ${x}`).join('\n');
         history.push({ role: 'model', parts: [{ text: `BEGIN_QUESTIONS\n${q}\nEND_QUESTIONS` }] });
@@ -854,43 +877,79 @@ ${skills}`;
         body().innerHTML = `<p>Before I build this, a few quick questions so it fits exactly:</p>${md(q)}<p class="note">Answer in one message. Skip any you like and I'll go with sensible defaults.</p>${planChips(plan)}`;
         return scrollThread();
       }
-      const [skills, refs] = await Promise.all([skillsBlock(plan), refsBlock(plan)]);
-      body().innerHTML = stagesHtml('draft', ['understand', 'envision', 'research', 'route'], deep, planChips(plan)); scrollThread();
-      const dsys = await draftSystem(plan, skills, refs, found);
-      let draft = await stream(dsys, history, deep ? () => {} : t => renderStreaming(el, t, plan));
-      let final = draft, changes = [];
-      if (deep && extractPrompt(draft)) {
-        body().innerHTML = stagesHtml('critic', ['understand', 'envision', 'research', 'route', 'draft'], deep, planChips(plan)); scrollThread();
-        const cmsg = `USER REQUEST AND CONVERSATION:\n${transcript()}\n\nBUILD PLAN:\n${planText(plan)}\n\nDRAFT:\n<<<DRAFT\n${extractPrompt(draft)}\nDRAFT>>>`;
-        try {
-          const refined = await stream(criticSystem(plan, skills, found), [{ role: 'user', parts: [{ text: cmsg }] }], t => renderStreaming(el, t, plan));
-          if (extractPrompt(refined)) { final = refined; changes = bullets(block('CHANGES', refined)); }
-        } catch (e) { if (e.name === 'AbortError') throw e; changes = ['The refinement pass failed, so this is the first draft.']; }
+      if (!cp.blocks) cp.blocks = await Promise.all([skillsBlock(plan), refsBlock(plan)]);
+      const [skills, refs] = cp.blocks;
+      if (!('draft' in d)) {
+        cp.stage = 'draft'; syncHistory(); cp.notesSeen = cp.notes.length; paint('draft', planChips(plan));
+        const dsys = await draftSystem(plan, skills, refs, found);
+        d.draft = await stream(dsys, history, deep ? () => {} : t => renderStreaming(el, t, plan), { resume: true, prefix: cp.partial.draft });
+        delete cp.partial.draft;
       }
+      let final = d.draft, changes = [];
+      if (deep && extractPrompt(d.draft)) {
+        if (!('critic' in d)) {
+          cp.stage = 'critic'; syncHistory(); cp.notesSeen = cp.notes.length; paint('critic', planChips(plan));
+          const cmsg = `USER REQUEST AND CONVERSATION:\n${transcript()}\n\nBUILD PLAN:\n${planText(plan)}\n\nDRAFT:\n<<<DRAFT\n${extractPrompt(d.draft)}\nDRAFT>>>`;
+          try {
+            const refined = await stream(criticSystem(plan, skills, found), [{ role: 'user', parts: [{ text: cmsg }] }], t => renderStreaming(el, t, plan), { resume: true, prefix: cp.partial.critic });
+            d.critic = extractPrompt(refined) ? refined : null;
+          } catch (e) {
+            if (e.name === 'AbortError') throw e;
+            // keep the partial review so Retry can finish it, but still deliver the first draft now
+            if (e.partial) cp.partial.critic = e.partial;
+            d.critic = null; cp.criticFailed = true;
+          }
+        }
+        if (d.critic) { final = d.critic; changes = bullets(block('CHANGES', d.critic)); }
+        else if (cp.criticFailed) changes = ['The review pass could not finish (every model was unavailable), so this is the first draft.'];
+      }
+      if (!run.order.includes('critic')) run.order.push('critic');
       const minWords = (DEPTHS[plan.depth] || DEPTHS.deep).min;
       if (extractPrompt(final) && wordCount(extractPrompt(final)) < minWords * 0.6) {
-        if (!run.order.includes('critic')) run.order.push('critic');
-        body().innerHTML = stagesHtml('critic', ['understand', 'envision', 'research', 'route', 'draft'], true, planChips(plan)) + `<p class="note">The prompt came out at ${wordCount(extractPrompt(final))} words, short of the ${depthText(plan)} this task needs. Adding the missing context.</p>`; scrollThread();
+        cp.stage = 'critic'; paint('critic', planChips(plan) + `<p class="note">The prompt came out at ${wordCount(extractPrompt(final))} words, short of the ${depthText(plan)} this task needs. Adding the missing context.</p>`);
         const emsg = `USER REQUEST AND CONVERSATION:\n${transcript()}\n\nBUILD PLAN:\n${planText(plan)}\n\nThe draft below is ${wordCount(extractPrompt(final))} words, well below the depth target. Expand it with the context the executing model needs (see CONTEXT THE EXECUTING MODEL NEEDS): substance only, no padding.\n\nDRAFT:\n<<<DRAFT\n${extractPrompt(final)}\nDRAFT>>>`;
         try {
-          const expanded = await stream(criticSystem(plan, skills, found), [{ role: 'user', parts: [{ text: emsg }] }], t => renderStreaming(el, t, plan));
+          const expanded = await stream(criticSystem(plan, skills, found), [{ role: 'user', parts: [{ text: emsg }] }], t => renderStreaming(el, t, plan), { resume: true });
           if (extractPrompt(expanded) && wordCount(extractPrompt(expanded)) > wordCount(extractPrompt(final))) { final = expanded; changes = [...changes, ...bullets(block('CHANGES', expanded))].slice(0, 8); }
         } catch (e) { if (e.name === 'AbortError') throw e; }
       }
+      // notes the user added after the deliverable started being written: revise once more so none are lost
+      while (cp.notes.length > cp.notesSeen && extractPrompt(final)) {
+        const fresh = cp.notes.slice(cp.notesSeen); cp.notesSeen = cp.notes.length; syncHistory();
+        cp.stage = 'critic'; paint('critic', planChips(plan) + `<p class="note">Applying what you added: ${esc(fresh.join(' / '))}</p>`);
+        const amsg = `USER REQUEST AND CONVERSATION:\n${transcript()}\n\nBUILD PLAN:\n${planText(plan)}\n\nWhile you were working, the user added these instructions. Revise the deliverable so it fully applies them (they win over earlier instructions where they conflict). Keep everything else that works.\n${fresh.map((n, i) => `${i + 1}. ${n}`).join('\n')}\n\nCURRENT DELIVERABLE:\n<<<DRAFT\n${extractPrompt(final)}\nDRAFT>>>`;
+        const revised = await stream(criticSystem(plan, skills, found), [{ role: 'user', parts: [{ text: amsg }] }], t => renderStreaming(el, t, plan), { resume: true });
+        if (extractPrompt(revised)) { final = revised; changes = [...changes, ...bullets(block('CHANGES', revised))].slice(0, 8); }
+      }
+      syncHistory();
       history.push({ role: 'model', parts: [{ text: final }] });
       runEnd(true);
       renderFinal(el, final, plan, changes);
       if (!switchSeen.size && lastUsed && (lastUsed.used !== lastUsed.requested || lastUsed.switchedProvider)) body().insertAdjacentHTML('beforeend', `<p class="note fallback-note">${esc(lastUsed.requested)} was unavailable, so this answer used <b>${esc(lastUsed.used)}</b>${lastUsed.switchedProvider ? ` on ${esc(lastUsed.provider)}` : ''}. The Brain keeps skipping unavailable models until they reset.</p>`);
     } catch (err) {
       if (pushed) history.pop();
+      if (err.partial && cp.stage) cp.partial[cp.stage] = err.partial;   // keep what the failed model wrote
       if (err.name === 'AbortError') el.remove();
       else {
-        lastFailed = { text, files };
+        lastFailed = cp;
         el.classList.remove('streaming'); el.classList.add('error');
-        body().innerHTML = `<p>${esc(err.friendly ? err.message : cleanError(err.message || 'Something went wrong.'))}</p>
-          <div class="err-actions"><button class="primary small-primary" type="button" data-retry>Retry</button><button class="ghost small" type="button" data-change-model>Change model</button>${err.friendly || /key|403|quota/i.test(err.message) ? '<button class="ghost small" type="button" data-open-settings>Open settings</button>' : ''}</div>`;
+        const kept = keptSummary(cp);
+        body().innerHTML = `<p>${esc(err.friendly ? err.message : cleanError(err.message || 'Something went wrong.'))}</p>${kept ? `<p class="note kept-note">${esc(kept)}</p>` : ''}
+          <div class="err-actions"><button class="primary small-primary" type="button" data-retry>${kept ? 'Continue' : 'Retry'}</button><button class="ghost small" type="button" data-change-model>Change model</button>${err.friendly || /key|403|quota/i.test(err.message) ? '<button class="ghost small" type="button" data-open-settings>Open settings</button>' : ''}</div>`;
       }
-    } finally { runEnd(false); busy = false; setThinking(false); controller = null; updateComposer(); updatePick(); }
+    } finally { runEnd(false); current = null; busy = false; setThinking(false); controller = null; updateComposer(); updatePick(); }
+  }
+  // the user typed while the Brain was working: add it to the run instead of waiting
+  function steer(t) {
+    if (!current) return false;
+    current.notes.push(t);
+    const thinking = [...document.querySelectorAll('#thread .msg.streaming')].pop();
+    const el = document.createElement('div');
+    el.className = 'msg is-user steer';
+    el.innerHTML = `<div class="message-bubble is-user"><div class="msg-body"><p>${esc(t).replace(/\n/g, '<br>')}</p></div></div><p class="steer-label">Added while the Brain was working. It will apply this from the next step.</p>`;
+    if (thinking) thinking.before(el); else $('thread').append(el);
+    AHA.notify('Got it. The Brain will apply this from the next step.', 3500);
+    scrollThread(); return true;
   }
   function cleanError(m) {
     // turn long provider dumps into one readable sentence
@@ -991,6 +1050,10 @@ ${skills}`;
     controller = new AbortController();
     const first = active();
     const messages = contents.map(c => ({ role: c.role === 'model' ? 'assistant' : 'user', content: c.parts[0].text }));
+    // resume: text already written for this step (by an earlier model) is kept, and the next model continues it
+    let prefix = opts.prefix || '';
+    const carry = () => prefix.length >= 200 ? prefix : '';
+    const msgsFor = () => carry() ? [...messages, { role: 'assistant', content: carry() }, { role: 'user', content: CONTINUE_MSG }] : messages;
     if (opts.noFallback) { const t = await once(first, system, messages, onText); lastUsed = { requested: first.model, used: first.model, provider: first.P.label.split(' (')[0] }; return t; }
     const failures = [];
     const providers = [first, ...otherProviders(first.id)];
@@ -1007,15 +1070,17 @@ ${skills}`;
       for (let mi = 0; mi < healthy.length && mi < 8; mi++) {
         const model = healthy[mi];
         if (blocked(a.id, model)) { if (mi === healthy.length - 1) await expand(); continue; }
-        if (prev) announceSwitch(prev.model, model, prev.why);
+        if (prev) announceSwitch(prev.model, model, prev.why + (carry() ? ` after writing ${wordCount(carry()).toLocaleString()} words; continuing from where it stopped` : ''));
+        const pre = carry(); let got = '';
         try {
-          const text = await once({ ...a, model }, system, messages, onText);
+          const text = await once({ ...a, model }, system, msgsFor(), t => { got = t; onText(pre + t); });
           lastUsed = { requested: first.model, used: model, provider: a.P.label.split(' (')[0], switchedProvider: a.id !== first.id };
-          return text;
+          return pre + text;
         } catch (e) {
-          if (e.name === 'AbortError') throw e;
+          if (opts.resume && got) prefix = pre + got;   // keep what this model managed to write
+          if (e.name === 'AbortError') { e.partial = prefix; throw e; }
           const c = classify(e);
-          if (!c && !retryable(e)) { if (pi === 0 && model === first.model) throw e; failures.push({ provider: a, model, e }); break; }
+          if (!c && !retryable(e)) { if (pi === 0 && model === first.model) { e.partial = prefix; throw e; } failures.push({ provider: a, model, e }); break; }
           if (c) mark(a.id, model, c.reason, c.ms);
           failures.push({ provider: a, model, e, c });
           await expand();
@@ -1023,8 +1088,9 @@ ${skills}`;
         }
       }
     }
-    throw summarize(failures, first);
+    const fail = summarize(failures, first); fail.partial = prefix; throw fail;
   }
+  const CONTINUE_MSG = 'The text above was written by another model that stopped partway (quota or availability). Continue it exactly where it stops, mid-sentence if needed, as the same piece of work. Do not repeat anything already written, do not restart, do not comment; keep any BEGIN_/END_ markers consistent.';
   function summarize(failures, first) {
     const quota = failures.filter(f => f.c && ['plan', 'quota', 'rate'].includes(f.c.kind));
     if (!failures.length) {
@@ -1309,7 +1375,7 @@ ${skills}`;
     if (e.target.closest('[data-open-settings]')) openSettings();
     if (e.target.closest('[data-change-model]')) { e.stopPropagation(); openModelMenu(); }
     const rt = e.target.closest('[data-retry]');
-    if (rt && lastFailed && !busy) { const f = lastFailed; rt.closest('.msg').remove(); send(f.text, f.files); }
+    if (rt && lastFailed && !busy) { const f = lastFailed; rt.closest('.msg').remove(); send(null, null, f); }
     const ref = e.target.closest('.generating ~ .drew [data-ref], .streaming [data-ref]');
     if (ref) { e.preventDefault(); closeStudio(); AHA.openPrompt(AHA.byId.get(ref.dataset.ref)); }
   });
@@ -1371,7 +1437,7 @@ ${skills}`;
     AHA.notify(`Switched to ${it.dataset.mmM}`);
     if (lastFailed && !busy) {
       const btn = [...document.querySelectorAll('[data-retry]')].pop();
-      if (btn) { btn.textContent = `Retry with ${it.dataset.mmM}`; btn.focus(); }
+      if (btn) { btn.textContent = `${lastFailed && keptSummary(lastFailed) ? 'Continue' : 'Retry'} with ${it.dataset.mmM}`; btn.focus(); }
     }
   };
   document.addEventListener('click', () => closeModelMenu());
