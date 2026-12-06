@@ -743,3 +743,9 @@ body.intro .ideas-label { animation: fade-in .4s .65s both; }
 .fix-time { font-size: 11.5px; font-weight: 400; font-variant-numeric: tabular-nums; opacity: .8; }
 .fix-time:empty { display: none; }
 @media (max-width: 420px) { .composer-tools .fix-wrap.working .fix-time { display: none; } }
+
+/* model switches, shown in the answer the moment they happen */
+.switch-notes { list-style: none; margin: -6px 20px 0; padding: 10px 12px; display: grid; gap: 4px; font-size: 13px; line-height: 1.5; color: hsl(30, 60%, 28%); background: hsla(35, 90%, 55%, .12); border-radius: 10px; }
+.switch-notes + .run-timer { margin-top: 10px; }
+.switch-notes:last-child { margin-bottom: 16px; }
+@media (max-width: 640px) { .switch-notes { margin-left: 16px; margin-right: 16px; } }

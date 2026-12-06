@@ -56,9 +56,9 @@
   }
   if (io) for (const el of document.querySelectorAll('.method, .sidebar, .toolbar')) { el.classList.add('reveal'); io.observe(el); }
 
-  function notify(msg) {
+  function notify(msg, ms = 2400) {
     const t = $('toast'); t.textContent = msg; t.hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2400);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
   }
 
   /* ---------- data ---------- */

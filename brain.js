@@ -185,7 +185,7 @@
     if (fixing) { if (controller) controller.abort(); return; }
     const t = ta.value.trim(); if (!t || busy) return;
     if (!await hasKey()) { openSettings(); return; }
-    const original = ta.value; fixing = ta; fixState(ta, wrap, true);
+    const original = ta.value; fixing = ta; switchSeen = new Set(); fixState(ta, wrap, true);
     const t0 = Date.now(), est = estimate('fix'), timeEl = wrap.querySelector('.fix-time');
     const paint = () => { const e = Date.now() - t0; timeEl.textContent = e > est.ms * 1.5 ? `${clock(e)}, longer than usual` : `${clock(e)} of ~${clock(est.ms)}`; };
     paint(); const tick = setInterval(paint, 500); let ok = false;
@@ -543,7 +543,8 @@ SIGNS WE HIT IT: 3 checkable signs.`;
   function researchMode() { return store.get('ahamease-research', 'auto'); }
   let researchCache = null;   // reused while the user answers the Brain's questions about the same task
   async function research(context, vision, understanding) {
-    const a = active();
+    const a = { ...active() };
+    if (blocked(a.id, a.model) && lastUsed && !lastUsed.switchedProvider && lastUsed.used) a.model = lastUsed.used;
     if (researchMode() === 'off') return { skipped: 'Web research is turned off in Settings.' };
     if (!SEARCH_PROVIDERS[a.id]) return { skipped: `${shortProvider(a.P)} has no built-in web search; the Brain used its technique library and skills only.` };
     const lastModel = [...history].reverse().find(h => h.role === 'model');
@@ -806,7 +807,7 @@ ${skills}`;
       const shown = esc(text).replace(/\n/g, '<br>') + (files.length ? `<span class="sent-files">${files.map(f => `<span class="file-chip">${esc(f.name)}</span>`).join('')}</span>` : '');
       bubble('user', `<p>${shown}</p>`); renderLanding();
     }
-    lastFailed = null;
+    lastFailed = null; switchSeen = new Set();
     if (!await hasKey()) { needKey(); return; }
     busy = true; setThinking(true);
     const deep = store.get('ahamease-quality', 'deep') === 'deep';
@@ -817,7 +818,6 @@ ${skills}`;
     el.querySelector('.msg-body').innerHTML = stagesHtml('understand', [], deep);
     const body = () => el.querySelector('.msg-body');
     lastUsed = null;
-    const onSwitch = (from, to, why) => AHA.notify(`${from} ${why}. Switching to ${to}.`);
     let pushed = false;
     try {
       await Promise.all([loadModules(), loadMaster(), loadSkills(), loadTechniques()]);
@@ -842,20 +842,20 @@ ${skills}`;
       const [skills, refs] = await Promise.all([skillsBlock(plan), refsBlock(plan)]);
       body().innerHTML = stagesHtml('draft', ['understand', 'envision', 'research', 'route'], deep, planChips(plan)); scrollThread();
       const dsys = await draftSystem(plan, skills, refs, found);
-      let draft = await stream(dsys, history, deep ? () => {} : t => renderStreaming(el, t, plan), { onSwitch });
+      let draft = await stream(dsys, history, deep ? () => {} : t => renderStreaming(el, t, plan));
       let final = draft, changes = [];
       if (deep && extractPrompt(draft)) {
         body().innerHTML = stagesHtml('critic', ['understand', 'envision', 'research', 'route', 'draft'], deep, planChips(plan)); scrollThread();
         const cmsg = `USER REQUEST AND CONVERSATION:\n${transcript()}\n\nBUILD PLAN:\n${planText(plan)}\n\nDRAFT:\n<<<DRAFT\n${extractPrompt(draft)}\nDRAFT>>>`;
         try {
-          const refined = await stream(criticSystem(plan, skills, found), [{ role: 'user', parts: [{ text: cmsg }] }], t => renderStreaming(el, t, plan), { onSwitch });
+          const refined = await stream(criticSystem(plan, skills, found), [{ role: 'user', parts: [{ text: cmsg }] }], t => renderStreaming(el, t, plan));
           if (extractPrompt(refined)) { final = refined; changes = bullets(block('CHANGES', refined)); }
         } catch (e) { if (e.name === 'AbortError') throw e; changes = ['The refinement pass failed, so this is the first draft.']; }
       }
       history.push({ role: 'model', parts: [{ text: final }] });
       runEnd(true);
       renderFinal(el, final, plan, changes);
-      if (lastUsed && (lastUsed.used !== lastUsed.requested || lastUsed.switchedProvider)) body().insertAdjacentHTML('beforeend', `<p class="note fallback-note">${esc(lastUsed.requested)} was unavailable, so this answer used <b>${esc(lastUsed.used)}</b>${lastUsed.switchedProvider ? ` on ${esc(lastUsed.provider)}` : ''}. The Brain keeps skipping unavailable models until they reset.</p>`);
+      if (!switchSeen.size && lastUsed && (lastUsed.used !== lastUsed.requested || lastUsed.switchedProvider)) body().insertAdjacentHTML('beforeend', `<p class="note fallback-note">${esc(lastUsed.requested)} was unavailable, so this answer used <b>${esc(lastUsed.used)}</b>${lastUsed.switchedProvider ? ` on ${esc(lastUsed.provider)}` : ''}. The Brain keeps skipping unavailable models until they reset.</p>`);
     } catch (err) {
       if (pushed) history.pop();
       if (err.name === 'AbortError') el.remove();
@@ -948,6 +948,20 @@ ${skills}`;
     }
     return out;
   }
+  /* tell the user the moment the Brain moves off their chosen model, once per switch per run */
+  let switchSeen = new Set();
+  function announceSwitch(from, to, why) {
+    const key = `${from}>${to}`; if (switchSeen.has(key)) return; switchSeen.add(key);
+    const msg = `${from} ${why}. Switched to ${to}.`;
+    AHA.notify(msg, 7000);
+    if (run) {
+      const bubbleEl = run.el.querySelector('.message-bubble');
+      let box = bubbleEl.querySelector('.switch-notes');
+      if (!box) { box = document.createElement('ul'); box.className = 'switch-notes'; box.setAttribute('role', 'status'); bubbleEl.insertBefore(box, bubbleEl.querySelector('.run-timer')); }
+      box.insertAdjacentHTML('beforeend', `<li><b>${esc(from)}</b> ${esc(why)}. Now using <b>${esc(to)}</b>.</li>`);
+    }
+  }
+  const whyPaused = h => `is paused (${h.reason}${h.until - Date.now() < 48 * 3600e3 ? `, back in about ${fmtWait(h.until - Date.now())}` : ''})`;
   async function stream(system, contents, onText, opts = {}) {
     controller = new AbortController();
     const first = active();
@@ -962,12 +976,13 @@ ${skills}`;
       let expanded = false;
       const expand = async () => { if (expanded) return; expanded = true; const list = await candidates(a); for (const m of list) if (!healthy.includes(m) && !blocked(a.id, m)) healthy.push(m); };
       if (!healthy.length) await expand();
-      if (pi > 0 && healthy.length) opts.onSwitch?.(`${providers[pi - 1].P.label.split(' (')[0]}`, `${a.P.label.split(' (')[0]} (${healthy[0]})`, 'has no working models right now');
+      if (pi === 0 && first.model && healthy.length && healthy[0] !== first.model && blocked(first.id, first.model)) announceSwitch(first.model, healthy[0], whyPaused(healthOf(first.id, first.model)));
+      if (pi > 0 && healthy.length) announceSwitch(`${providers[pi - 1].P.label.split(' (')[0]}`, `${a.P.label.split(' (')[0]} (${healthy[0]})`, 'has no working models right now');
       let prev = null;
       for (let mi = 0; mi < healthy.length && mi < 8; mi++) {
         const model = healthy[mi];
         if (blocked(a.id, model)) { if (mi === healthy.length - 1) await expand(); continue; }
-        if (prev) opts.onSwitch?.(prev.model, model, prev.why);
+        if (prev) announceSwitch(prev.model, model, prev.why);
         try {
           const text = await once({ ...a, model }, system, messages, onText);
           lastUsed = { requested: first.model, used: model, provider: a.P.label.split(' (')[0], switchedProvider: a.id !== first.id };
