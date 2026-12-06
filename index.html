@@ -55,6 +55,10 @@
             </div>
           </div>
           <div class="tb-right">
+            <div class="fix-wrap" id="heroFixWrap">
+              <button type="button" class="typing-orb" id="heroFixBtn" aria-label="Fix and complete my text"></button>
+              <span>Fix &amp; Complete</span>
+            </div>
             <button type="button" class="model-pick" id="heroModelPick" aria-haspopup="listbox" aria-expanded="false" aria-controls="heroModelMenu"><span class="key-dot" aria-hidden="true"></span><span class="mp-label">Model</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
             <button class="send" type="submit" aria-label="Generate prompt">
               <svg viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
@@ -262,10 +266,40 @@
         </select>
       </label>
 
+      <label class="modal-field">Web research
+        <select id="aiResearch">
+          <option value="auto">On: search the web for current best practice when the provider supports it (Gemini, Claude, OpenRouter)</option>
+          <option value="off">Off: use the built-in technique library and skills only</option>
+        </select>
+      </label>
+      <p class="modal-hint">Search can add cost: Google bills grounded queries beyond its free allowance, OpenRouter charges per search, and Claude needs web search enabled in the Anthropic Console.</p>
+
       <div class="test-row">
         <button type="button" class="ghost small" id="testConn">Test connection</button>
         <span class="test-result" id="testResult" aria-live="polite"></span>
       </div>
+
+      <details class="modal-more" id="ghSection">
+        <summary>Save prompts to GitHub</summary>
+        <p class="modal-text">Every prompt you save to your library is committed to a GitHub repo as a Markdown file, deletions are mirrored, and Sync now brings your prompts to any device. Use a private repo; the website's own repo is public.</p>
+        <p class="gh-state" id="ghState" aria-live="polite"></p>
+        <label class="modal-field">Repo (owner/name)
+          <input id="ghRepo" spellcheck="false" placeholder="yashkanttiwary/ahamease-prompts">
+        </label>
+        <div class="gh-row">
+          <label class="modal-field">Branch <input id="ghBranch" spellcheck="false" placeholder="main"></label>
+          <label class="modal-field">Folder <input id="ghFolder" spellcheck="false" placeholder="prompts"></label>
+        </div>
+        <label class="modal-field">Fine-grained token
+          <input id="ghToken" type="password" spellcheck="false" placeholder="github_pat_...">
+        </label>
+        <p class="modal-hint">Create it at github.com/settings/personal-access-tokens: choose only this repo, permission Contents: Read and write. It is stored in this browser only and sent only to GitHub.</p>
+        <div class="settings-actions">
+          <button class="primary" type="button" id="ghConnect">Connect and sync</button>
+          <button class="ghost small" type="button" id="ghSync" hidden>Sync now</button>
+          <button class="ghost small" type="button" id="ghDisconnect" hidden>Disconnect</button>
+        </div>
+      </details>
 
       <details class="modal-more">
         <summary>Master Brain prompt</summary>
@@ -287,5 +321,6 @@
   <div class="toast" id="toast" role="status" hidden></div>
   <script src="/app.js" defer></script>
   <script src="/brain.js" defer></script>
+  <script src="/github-sync.js" defer></script>
 </body>
 </html>

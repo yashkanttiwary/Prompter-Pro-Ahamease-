@@ -81,11 +81,24 @@
         score: { original: 0, elevated: 0, originalDetail: [], elevatedDetail: [] }
       });
     } catch { /* skills optional */ }
+    try {
+      const techs = await (await fetch('/data/techniques.json')).json();
+      for (const t of techs) {
+        const text = `# ${t.name}\n\nCategory: ${t.cat}\n\n## What it is\n${t.what}\n\n## Use it when\n${t.use}\n\n## Avoid it when\n${t.avoid}\n\n## How to apply\n${t.how}\n\n## Evidence\n${t.ev}\n\n## Most useful for\n${t.dom.join(', ')}\n`;
+        prompts.push({
+          id: 't:' + t.id, title: t.name, category: 'Prompt techniques', family: 'Technique: ' + t.cat, desc: t.what, mission: t.what,
+          status: 'Technique', source: t.ev, version: t.cat, kind: 'Technique', role: t.cat, state: 'Technique',
+          tags: t.dom, origin: 'technique', inputs: [], changes: [], words: text.split(/\s+/).length, ewords: text.split(/\s+/).length,
+          score: { original: 0, elevated: 0, originalDetail: [], elevatedDetail: [] }, techText: text, techEv: t.ev
+        });
+        bodies.set('t:' + t.id, { body: text, elevated: text });
+      }
+    } catch { /* techniques optional */ }
     for (const p of prompts) {
       p.meta = [p.title, p.family, p.category, p.desc, p.mission, p.version, p.role, p.state, p.status, ...(p.tags || [])].join(' ').toLowerCase();
       byId.set(p.id, p);
     }
-    const lib = prompts.filter(p => p.origin !== 'mine' && p.origin !== 'skill');
+    const lib = prompts.filter(p => p.origin !== 'mine' && p.origin !== 'skill' && p.origin !== 'technique');
     const avgO = Math.round(avg(lib.map(p => p.score.original)));
     const avgE = Math.round(avg(lib.map(p => p.score.elevated)));
     const fams = new Set(lib.map(p => p.family)).size;
@@ -178,7 +191,7 @@
         <div class="row-meta"><span class="tag ${SRC_CLASS[p.status] || ''}">${esc(p.status)}</span><span class="tag">${esc(p.category)}</span><span class="tag">${p.words.toLocaleString()} words</span>${p.inputs.length ? `<span class="tag">${p.inputs.length} fill-in${p.inputs.length > 1 ? 's' : ''}</span>` : ''}</div>
       </div>
       <div class="row-side">
-        ${p.origin === 'skill' ? '<div class="gain"><small>Expert skill</small></div>' : `<div class="gain" title="Structure score: original to Elevated (heuristic)"><b>${p.score.elevated}</b><small>from ${p.score.original}</small></div>`}
+        ${p.origin === 'skill' || p.origin === 'technique' ? `<div class="gain"><small>${p.origin === 'skill' ? 'Expert skill' : 'Technique'}</small></div>` : `<div class="gain" title="Structure score: original to Elevated (heuristic)"><b>${p.score.elevated}</b><small>from ${p.score.original}</small></div>`}
         <button class="star" type="button" data-fav="${p.id}" aria-pressed="${fav}" aria-label="${fav ? 'Remove from saved' : 'Save'}: ${esc(p.title)}">${ICON.star}</button>
         <button class="ghost copy-btn" type="button" data-copy="${p.id}">${ICON.copy}<span>Copy</span></button>
       </div>
@@ -206,13 +219,14 @@
     if (!$('reader').open) returnFocus = document.activeElement;
     selected = p; view = v || 'elevated'; fillValues = {};
     if (p.origin === 'skill' && !bodies.has(p.id)) { try { await getBody(p.id); } catch { /* shown as load error later */ } }
+    if (p.origin === 'technique' && !p.score.elevated) { const sc = scoreText(p.techText); p.score = { original: sc.total, elevated: sc.total, originalDetail: sc.detail, elevatedDetail: sc.detail }; }
     $('rFamily').textContent = `${p.family}, ${p.version}`;
     $('rTitle').textContent = p.title;
     $('rMission').textContent = p.mission;
     $('rMeta').textContent = `${p.status}, ${p.role.toLowerCase()}. Source: ${p.source}`;
     dial(p); updateFav();
-    $('tab-original').hidden = p.origin === 'mine' || p.origin === 'skill';
-    $('tab-fill').hidden = p.origin === 'skill';
+    $('tab-original').hidden = ['mine', 'skill', 'technique'].includes(p.origin);
+    $('tab-fill').hidden = ['skill', 'technique'].includes(p.origin);
     $('rAdapt').hidden = false;
     if (!$('reader').open) $('reader').showModal();
     history.replaceState(null, '', '#p=' + p.id);
@@ -251,6 +265,9 @@
   }
 
   function changesView(p) {
+    if (p.origin === 'technique') {
+      return `<div class="changes"><section><h3>A technique in the Brain's library</h3><p class="note">When you ask the Brain for a prompt, its planning stage reads this technique's "use when" and "avoid when" notes and applies it only where it fits. The review stage then checks that every selected technique was actually used.</p></section><section><h3>Evidence</h3><p class="note">${esc(p.techEv)}</p></section></div>`;
+    }
     if (p.origin === 'skill') {
       return `<div class="changes"><section><h3>An expert skill the Brain uses</h3><p class="note">${esc(p.desc)}</p><p class="note" style="margin-top:8px">When you ask the Brain for a prompt, its planning stage picks the skills that fit your task and the drafting and review stages apply their techniques and quality bar. Use Download or Copy to give this skill to any AI agent.</p></section>
         <section><h3>Used for requests about</h3><p class="note">${esc((p.tags || []).join(', '))}</p></section></div>`;
@@ -260,6 +277,7 @@
       return `<div class="changes"><section><h3>Generated by Ahamease Brain</h3><p class="note">Created ${esc(new Date(p.created).toLocaleString())}. Saved in this browser only; use Download or Copy to keep it elsewhere.</p></section>
         ${from ? `<section><h3>Library prompts it drew on</h3><ul>${from}</ul></section>` : ''}
         <section><h3>Structure check</h3><div class="bars">${p.score.elevatedDetail.map(e => `<div class="bar"><span>${esc(e.k)}</span><div class="bar-track"><i class="e" style="width:${e.v * 10}%"></i></div><span class="bar-num">${e.v} of 10</span></div>`).join('')}</div></section>
+        ${p.gh && p.gh.url ? `<section><h3>Saved on GitHub</h3><p class="note"><a href="${esc(p.gh.url)}" target="_blank" rel="noopener">${esc(p.gh.path)}</a></p></section>` : ''}
         <section><button class="ghost small" type="button" id="delMine">Delete this generated prompt</button></section></div>`;
     }
     const od = p.score.originalDetail, ed = p.score.elevatedDetail;
@@ -426,22 +444,29 @@
     }
     return out.slice(0, 24);
   }
-  function addLocal({ title, text, mission, category, builtFrom }) {
+  function addLocal({ title, text, mission, category, builtFrom, id, created, gh, silent }) {
     const sc = scoreText(text);
     const g = {
-      id: 'g' + Date.now().toString(36), title: title || 'Untitled prompt', category: 'My generated', family: 'My generated',
+      id: id || 'g' + Date.now().toString(36), title: title || 'Untitled prompt', category: 'My generated', family: 'My generated',
       desc: mission || '', mission: mission || 'Generated by Ahamease Brain.', status: 'Brain-generated', source: 'Ahamease Brain',
       version: new Date().toLocaleDateString(), kind: 'Standalone', role: 'Generated', state: 'Generated', tags: [category || ''],
       origin: 'mine', inputs: placeholdersOf(text), changes: [], words: text.split(/\s+/).length, ewords: text.split(/\s+/).length,
       score: { original: sc.total, elevated: sc.total, originalDetail: sc.detail, elevatedDetail: sc.detail },
-      builtFrom: builtFrom || [], created: Date.now(), text
+      builtFrom: builtFrom || [], created: created || Date.now(), text, gh: gh || null
     };
     const all = store.get('ahamease-my-prompts', []); all.unshift(g); store.set('ahamease-my-prompts', all);
     g.meta = [g.title, g.mission, g.category, ...(g.tags)].join(' ').toLowerCase();
     prompts.unshift(g); byId.set(g.id, g); bodies.set(g.id, { body: text, elevated: text });
-    render(); return g;
+    render();
+    if (!silent) document.dispatchEvent(new CustomEvent('aha:saved', { detail: g }));
+    return g;
+  }
+  function updateLocal(id, patch) {
+    const all = store.get('ahamease-my-prompts', []).map(x => x.id === id ? { ...x, ...patch } : x); store.set('ahamease-my-prompts', all);
+    const p = byId.get(id); if (p) Object.assign(p, patch);
   }
   function removeLocal(id) {
+    const gone = byId.get(id); if (gone) document.dispatchEvent(new CustomEvent('aha:deleted', { detail: gone }));
     store.set('ahamease-my-prompts', store.get('ahamease-my-prompts', []).filter(g => g.id !== id));
     prompts = prompts.filter(p => p.id !== id); byId.delete(id); bodies.delete(id);
     $('reader').close(); render(); notify('Deleted');
@@ -450,7 +475,7 @@
 
   window.AHA = {
     get prompts() { return prompts; }, byId, getBody, openPrompt, notify, copyText, download, fileName,
-    get fullText() { return fullText; }, scoreText, placeholdersOf, addLocal, highlight, esc
+    get fullText() { return fullText; }, scoreText, placeholdersOf, addLocal, updateLocal, highlight, esc, store
   };
 
   setTimeout(() => document.body.classList.remove('intro'), 2200);

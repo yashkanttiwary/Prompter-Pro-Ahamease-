@@ -9,13 +9,21 @@ The site uses the Ahamease design language from the earlier Ahamease prompt buil
 
 ## Ahamease Brain
 
-The Brain writes prompts, system prompts and agent skills the way an expert prompt engineer would, in three stages:
+The Brain writes prompts, system prompts and agent skills the way an expert prompt engineer would, in five stages:
 
-1. **Plan:** the model reads the request, the conversation, the whole library catalog and the skill index, then chooses 1 to 3 expert skills, up to 5 reference prompts (with the specific pattern to borrow from each), the structure level, the techniques to apply, and whether to ask clarifying questions first (Build with AI mode).
-2. **Draft:** your master brain prompt (`data/master-brain.txt`) plus the chosen skills in full, the reference prompts' Elevated text and the plan.
-3. **Critique and refine (Deep quality):** a separate pass judges the draft against every chosen skill's quality bar, adds missing expert techniques, removes filler and over-structure, and returns the final version.
+1. **Envision:** before anything else, the model thinks about the task and writes the pinnacle outcome: a north star, what the best result does for its audience, the qualities that make it exceptional, what mediocre looks like, and checkable signs of success. Every later stage aims at this.
+2. **Research (web):** with Gemini (Google Search grounding), Claude (web search tool) or OpenRouter (web search tool), the model searches independently for current, model-specific techniques, including ones not in the library. Reused while you answer the Brain's questions. Off switch in Settings.
+3. **Plan:** reads the vision and research, then chooses expert skills, library techniques (by each technique's use-when / avoid-when notes), techniques found in research, reference prompts with the pattern to borrow, structure level, and whether to ask clarifying questions.
+4. **Draft:** your master brain prompt plus the vision, the research, the research techniques, the library techniques, the skills and the references. No length limit: if a model stops at its output limit, the Brain asks it to continue and stitches the parts together.
+5. **Critique and refine (Deep quality):** checks the draft against the vision, every selected technique and every skill's quality bar, fixes gaps and removes anti-patterns.
 
-Visitors see only the final prompt. "How the Brain built this" (collapsed) shows the skills, references, techniques and review improvements. Internal logs stay hidden unless turned on in Settings.
+### Technique library (`data/techniques.json`)
+
+87 techniques in 13 categories (specification, examples, reasoning, workflow, verification, perspective, creativity, agents, production, content, teaching, evaluation, and anti-patterns to remove), each with what it is, when to use it, when to avoid it (including on reasoning models), how to apply it and the evidence behind it. Browsable in the library under **Prompt techniques**. Edit `tools/techniques_src.py` and run `python3 -I tools/techniques_src.py data/techniques.json`.
+
+### Save prompts to GitHub
+
+Settings, Save prompts to GitHub: enter a repo (owner/name), branch, folder and a fine-grained token with Contents: Read and write on that repo only. Every prompt saved to "My generated" is committed as a Markdown file with frontmatter, deletions are mirrored, and Sync now (also run on page load) pulls prompts saved on other devices and pushes local ones. The token stays in that browser. Use a private repo, not this site's public repo.
 
 ### Expert skills (`data/skills/`)
 

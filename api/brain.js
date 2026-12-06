@@ -55,7 +55,7 @@ function upstreamRequest(id, key, model, system, messages) {
   if (p.kind === 'anthropic') {
     return ['https://api.anthropic.com/v1/messages', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model, max_tokens: 16000, stream: true, system, messages })
+      body: JSON.stringify({ model, max_tokens: 32000, stream: true, system, messages })
     }];
   }
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
@@ -100,6 +100,34 @@ module.exports = async function handler(req, res) {
   const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
   if (limited(`${userKey ? 'relay' : 'owner'}:${ip}`, userKey ? RELAY_LIMIT : OWNER_LIMIT)) {
     return json(res, 429, { error: userKey ? 'Too many requests. Wait a few minutes.' : `Shared limit reached (${OWNER_LIMIT} per 10 minutes). Add your own key in Settings, or wait a few minutes.` });
+  }
+
+  if (body.action === 'research') {
+    const model = String(body.model || process.env[p.env.replace('_API_KEY', '_MODEL')] || p.model || '').slice(0, 120);
+    const sys = String(body.system || '').slice(0, 4000), q = String(body.query || '').slice(0, 8000);
+    try {
+      let text = '', sources = [];
+      if (p.kind === 'gemini') {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: sys + '\n\n' + q }] }], tools: [{ google_search: {} }] }) });
+        const j = await r.json(); if (!r.ok) return json(res, r.status === 429 ? 429 : 502, { error: j.error?.message || `HTTP ${r.status}`, upstreamStatus: r.status });
+        const c = j.candidates?.[0] || {};
+        text = (c.content?.parts || []).map(x => x.text || '').join('');
+        sources = (c.groundingMetadata?.groundingChunks || []).map(g => ({ url: g.web?.uri, title: g.web?.title }));
+      } else if (p.kind === 'anthropic') {
+        const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model, max_tokens: 3000, system: sys, messages: [{ role: 'user', content: q }], tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 4 }] }) });
+        const j = await r.json(); if (!r.ok) return json(res, r.status === 429 ? 429 : 502, { error: j.error?.message || `HTTP ${r.status}`, upstreamStatus: r.status });
+        const blocks = j.content || [];
+        text = blocks.filter(b => b.type === 'text').map(b => b.text).join('');
+        sources = blocks.filter(b => b.type === 'web_search_tool_result' && Array.isArray(b.content)).flatMap(b => b.content.map(x => ({ url: x.url, title: x.title })));
+      } else if (id === 'openrouter') {
+        const r = await fetch(`${p.base}/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, 'HTTP-Referer': 'https://prompter-pro-ahamease.vercel.app', 'X-Title': 'Ahamease Brain' }, body: JSON.stringify({ model, messages: [{ role: 'system', content: sys }, { role: 'user', content: q }], tools: [{ type: 'openrouter:web_search' }] }) });
+        const j = await r.json(); if (!r.ok) return json(res, r.status === 429 ? 429 : 502, { error: j.error?.message || `HTTP ${r.status}`, upstreamStatus: r.status });
+        const m = j.choices?.[0]?.message || {};
+        text = m.content || '';
+        sources = (m.annotations || []).filter(x => x.type === 'url_citation').map(x => ({ url: x.url_citation?.url, title: x.url_citation?.title }));
+      } else return json(res, 400, { error: 'Web research is not available for this provider.' });
+      return json(res, 200, { text, sources: sources.filter(x => x.url).slice(0, 10) });
+    } catch { return json(res, 502, { error: 'Web research failed. Try again.' }); }
   }
 
   if (body.action === 'models') {
@@ -148,6 +176,8 @@ module.exports = async function handler(req, res) {
         let j; try { j = JSON.parse(data); } catch { continue; }
         if (j.error) { res.write(`data: ${JSON.stringify({ error: j.error.message || 'Provider error' })}\n\n`); continue; }
         const t = extract(p.kind, j); if (t) res.write(`data: ${JSON.stringify({ t })}\n\n`);
+        const fin = j.candidates?.[0]?.finishReason === 'MAX_TOKENS' || (j.type === 'message_delta' && j.delta?.stop_reason === 'max_tokens') || j.choices?.[0]?.finish_reason === 'length';
+        if (fin) res.write(`data: ${JSON.stringify({ finish: 'length' })}\n\n`);
       }
     }
   } catch { /* client gone */ }
