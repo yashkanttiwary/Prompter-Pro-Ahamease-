@@ -70,12 +70,12 @@
     $('modeBrain').setAttribute('aria-selected', String(brain));
     $('modeSearch').setAttribute('aria-selected', String(!brain));
     $('brainComposer').hidden = !brain; $('searchComposer').hidden = brain;
-    $('ideaChips').hidden = !brain; $('chips').hidden = brain; $('heroControls').hidden = !brain;
+    $('ideaWrap').hidden = !brain; $('chips').hidden = brain;
     (brain ? $('brainHeroInput') : $('search')).focus({ preventScroll: true });
   }
   $('modeBrain').onclick = () => setHeroMode('brain');
   $('modeSearch').onclick = () => setHeroMode('search');
-  $('ideaChips').innerHTML = IDEA_POOL.slice(0, 6).map((i, n) => `<button class="chip" type="button" style="--i:${n}" data-idea="${esc(i)}">${esc(i)}</button>`).join('');
+  $('ideaChips').innerHTML = IDEA_POOL.slice(0, 6).map((i, n) => `<button class="idea" type="button" style="--i:${n}" data-idea="${esc(i)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg><span>${esc(i)}</span></button>`).join('');
   $('ideaChips').onclick = e => { const b = e.target.closest('[data-idea]'); if (b) { $('brainHeroInput').value = b.dataset.idea; autosize($('brainHeroInput')); $('brainHeroInput').focus(); } };
   $('brainComposer').addEventListener('submit', e => {
     e.preventDefault(); const t = $('brainHeroInput').value.trim(); if (!t) { $('brainHeroInput').focus(); return; }
@@ -188,7 +188,6 @@
   $('aiProvider').innerHTML = Object.entries(PROVIDERS).map(([id, p]) => `<option value="${id}">${esc(p.label)}</option>`).join('');
   $('brainSettingsBtn').onclick = openSettings;
   $('topSettings').onclick = openSettings;
-  $('modelChip').onclick = openSettings;
   async function openSettings() {
     await Promise.all([loadMaster(), checkServer()]);
     draft = JSON.parse(JSON.stringify(cfg()));
@@ -306,9 +305,6 @@
     const a = active(), ready = canUse(a);
     if ($('modelPick')) setTimeout(updatePick, 0);
     $('keyDot').classList.toggle('ready', ready);
-    $('modelChip').innerHTML = ready
-      ? `<span class="key-dot ready" aria-hidden="true"></span><span>Using <b>${esc(a.model || 'default model')}</b> on ${esc(a.P.label.split(' (')[0])}. Change</span>`
-      : `<span class="key-dot" aria-hidden="true"></span><span>Add your AI key in Settings to start</span>`;
   }
   function canUse(a) { return Boolean(a.key) || (a.id === 'custom' && a.base) || (serverInfo?.providers || []).some(x => x.id === a.id); }
   async function checkServer() {
@@ -978,13 +974,19 @@ ${skills}`;
   function shortProvider(P) { return P.label.split(' (')[0]; }
   function updatePick() {
     const a = active(), ok = canUse(a);
-    $('modelPickLabel').textContent = ok ? (a.model || 'default') : 'Choose a model';
-    $('modelPick').title = ok ? `${shortProvider(a.P)}: ${a.model}. Click to switch model.` : 'Add a key to start';
-    $('modelPick').querySelector('.key-dot').classList.toggle('ready', ok && !blocked(a.id, a.model));
+    const label = ok ? (a.model || 'default') : 'Add an AI key';
+    $('modelPickLabel').textContent = label;
+    $('heroModelPick').querySelector('.mp-label').textContent = label;
+    for (const btn of [$('modelPick'), $('heroModelPick')]) {
+      btn.title = ok ? `${shortProvider(a.P)}: ${a.model}. Click to switch model.` : 'Add an API key to start';
+      btn.querySelector('.key-dot').classList.toggle('ready', ok && !blocked(a.id, a.model));
+    }
   }
-  async function openModelMenu() {
+  let menuEl = null, menuBtn = null;
+  async function openModelMenu(btn = $('modelPick'), menu = $('modelMenu')) {
     await checkServer();
-    const menu = $('modelMenu'); menu.hidden = false; $('modelPick').setAttribute('aria-expanded', 'true');
+    closeModelMenu(); menuEl = menu; menuBtn = btn;
+    menu.hidden = false; btn.setAttribute('aria-expanded', 'true');
     menu.innerHTML = '<p class="mm-loading">Loading models…</p>';
     const a = active(), c = cfg();
     const provs = [{ id: a.id, P: a.P, key: a.key, base: a.base, model: a.model }, ...otherProviders(a.id)].filter(x => canUse(x));
@@ -999,9 +1001,16 @@ ${skills}`;
     }).join('') + '<button type="button" class="mm-settings" data-mm-settings>Add another provider or key…</button>';
     menu.querySelector('[aria-selected="true"]')?.focus();
   }
-  function closeModelMenu() { $('modelMenu').hidden = true; $('modelPick').setAttribute('aria-expanded', 'false'); }
-  $('modelPick').onclick = e => { e.stopPropagation(); $('modelMenu').hidden ? openModelMenu() : closeModelMenu(); };
-  $('modelMenu').addEventListener('click', e => {
+  function closeModelMenu() {
+    for (const [m, b] of [[$('modelMenu'), $('modelPick')], [$('heroModelMenu'), $('heroModelPick')]]) { m.hidden = true; b.setAttribute('aria-expanded', 'false'); }
+  }
+  $('modelPick').onclick = e => { e.stopPropagation(); $('modelMenu').hidden ? openModelMenu($('modelPick'), $('modelMenu')) : closeModelMenu(); };
+  $('heroModelPick').onclick = e => {
+    e.stopPropagation();
+    if (!canUse(active())) { openSettings(); return; }
+    $('heroModelMenu').hidden ? openModelMenu($('heroModelPick'), $('heroModelMenu')) : closeModelMenu();
+  };
+  const onMenuClick = e => {
     e.stopPropagation();
     if (e.target.closest('[data-mm-settings]')) { closeModelMenu(); openSettings(); return; }
     const it = e.target.closest('[data-mm-p]'); if (!it) return;
@@ -1013,14 +1022,15 @@ ${skills}`;
       const btn = [...document.querySelectorAll('[data-retry]')].pop();
       if (btn) { btn.textContent = `Retry with ${it.dataset.mmM}`; btn.focus(); }
     }
-  });
-  document.addEventListener('click', () => { if (!$('modelMenu').hidden) closeModelMenu(); });
-  $('modelMenu').addEventListener('keydown', e => {
-    const items = [...$('modelMenu').querySelectorAll('.mm-item, .mm-settings')], i = items.indexOf(document.activeElement);
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeModelMenu(); $('modelPick').focus(); }
+  };
+  document.addEventListener('click', () => closeModelMenu());
+  const onMenuKey = e => {
+    const items = [...e.currentTarget.querySelectorAll('.mm-item, .mm-settings')], i = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeModelMenu(); menuBtn?.focus(); }
     if (e.key === 'ArrowDown') { e.preventDefault(); items[Math.min(items.length - 1, i + 1)]?.focus(); }
     if (e.key === 'ArrowUp') { e.preventDefault(); items[Math.max(0, i - 1)]?.focus(); }
-  });
+  };
+  for (const m of [$('modelMenu'), $('heroModelMenu')]) { m.addEventListener('click', onMenuClick); m.addEventListener('keydown', onMenuKey); }
 
   window.AhameaseBrain = { open: openStudio, adapt, send, _extract: extractPrompt, _strip: stripMeta };
   const fromHash = () => { if (location.hash === '#brain') openStudio(); };

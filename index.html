@@ -40,12 +40,28 @@
         <button role="tab" type="button" id="modeSearch" aria-selected="false" aria-controls="searchComposer">Search the library</button>
       </div>
 
-      <form class="composer focus-within-ring brain-composer" id="brainComposer" autocomplete="off">
-        <label class="sr" for="brainHeroInput">Describe the work you need a prompt for</label>
-        <textarea id="brainHeroInput" rows="1" placeholder="Describe the prompt you want to create..."></textarea>
-        <button class="send" type="submit" aria-label="Generate prompt">
-          <svg viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
-        </button>
+      <form class="composer focus-within-ring brain-composer hero-card" id="brainComposer" autocomplete="off">
+        <label class="sr" for="brainHeroInput">Describe the prompt you want to create</label>
+        <textarea id="brainHeroInput" rows="2" placeholder="Describe the prompt you want to create..."></textarea>
+        <div class="hero-toolbar">
+          <div class="tb-left">
+            <div class="mode-toggle hero-mode compact" role="radiogroup" aria-label="Generation mode">
+              <button type="button" role="radio" data-mode="now" aria-checked="false" title="Send your input straight to the Brain for a single-shot prompt"><svg viewBox="0 0 24 24"><path d="M9 21h6M10 17.5h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.4 1.1 2.2v1.5h5V16c0-.8.5-1.7 1.1-2.2A6 6 0 0 0 12 3z"/></svg><span>Direct</span></button>
+              <button type="button" role="radio" data-mode="ask" aria-checked="true" title="Talk it through: the Brain asks 1 to 3 questions, then builds the prompt with you"><svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M8 4h8M9 14h.01M15 14h.01"/></svg><span>Build with AI</span></button>
+            </div>
+            <div class="kind-toggle" role="radiogroup" aria-label="Output">
+              <button type="button" role="radio" data-kind="prompt" aria-checked="true" title="Generate a copy-ready prompt">Prompt</button>
+              <button type="button" role="radio" data-kind="skill" aria-checked="false" title="Generate a SKILL.md you can hand to an AI agent (Claude Skills, Custom GPT, Gem)">Skill</button>
+            </div>
+          </div>
+          <div class="tb-right">
+            <button type="button" class="model-pick" id="heroModelPick" aria-haspopup="listbox" aria-expanded="false" aria-controls="heroModelMenu"><span class="key-dot" aria-hidden="true"></span><span class="mp-label">Model</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+            <button class="send" type="submit" aria-label="Generate prompt">
+              <svg viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="model-menu hero-menu" id="heroModelMenu" role="listbox" aria-label="Choose a model" hidden></div>
       </form>
       <div class="composer focus-within-ring" id="searchComposer" role="search" hidden>
         <svg class="composer-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -53,18 +69,10 @@
         <input id="search" type="search" autocomplete="off" spellcheck="false" placeholder="Search 163 prompts by name, purpose or any phrase inside them">
         <kbd class="kbd" aria-hidden="true">/</kbd>
       </div>
-      <div class="hero-controls" id="heroControls">
-        <div class="mode-toggle hero-mode" role="radiogroup" aria-label="Generation mode">
-          <button type="button" role="radio" data-mode="now" aria-checked="false" title="Send your input straight to the Brain for a single-shot prompt"><svg viewBox="0 0 24 24"><path d="M9 21h6M10 17.5h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.4 1.1 2.2v1.5h5V16c0-.8.5-1.7 1.1-2.2A6 6 0 0 0 12 3z"/></svg>Direct Prompt</button>
-          <button type="button" role="radio" data-mode="ask" aria-checked="true" title="Talk it through: the Brain asks 1 to 3 questions, then builds the prompt with you"><svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M8 4h8M9 14h.01M15 14h.01"/></svg>Build with AI</button>
-        </div>
-        <div class="kind-toggle" role="radiogroup" aria-label="Output">
-          <button type="button" role="radio" data-kind="prompt" aria-checked="true" title="Generate a copy-ready prompt">Prompt</button>
-          <button type="button" role="radio" data-kind="skill" aria-checked="false" title="Generate a SKILL.md you can hand to an AI agent (Claude Skills, Custom GPT, Gem)">Skill</button>
-        </div>
-        <button class="model-chip" id="modelChip" type="button"></button>
+      <div class="ideas" id="ideaWrap">
+        <p class="ideas-label" id="ideasLabel">Try one of these</p>
+        <div class="ideas-list" id="ideaChips" aria-labelledby="ideasLabel"></div>
       </div>
-      <div class="chips" id="ideaChips" aria-label="Ideas to try with the Brain"></div>
       <div class="chips" id="chips" aria-label="Jump to a category" hidden></div>
     </section>
 

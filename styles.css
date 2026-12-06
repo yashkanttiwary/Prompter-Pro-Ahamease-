@@ -623,3 +623,63 @@ body.intro .hero .composer:not([hidden]) { animation: slide-up-fade-in .6s .6s b
 .err-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .small-primary { min-height: 34px; padding: 6px 14px; font-size: 14px; }
 @media (max-width: 640px) { .model-pick { max-width: 140px; } }
+
+/* =====================================================================
+   HERO: three clearly different layers
+   1. tabs (where you are)  2. input card with its own toolbar (settings)
+   3. ideas (content you can click)
+   ===================================================================== */
+/* 1. tabs */
+.mode-switch { background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; padding: 0; gap: 22px; border-radius: 0; }
+.mode-switch button { position: relative; padding: 6px 2px 9px; border-radius: 0; background: none !important; box-shadow: none !important; font-size: 15px; color: hsl(240, 6%, 50%); }
+.mode-switch button::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--neutral-900); transform: scaleX(0); transition: transform .25s cubic-bezier(.25, .46, .45, .94); }
+.mode-switch button[aria-selected="true"] { color: var(--neutral-900); font-weight: 600; }
+.mode-switch button[aria-selected="true"]::after { transform: scaleX(1); }
+.mode-switch + .composer { margin-top: 12px; }
+
+/* 2. input card with toolbar */
+.hero-card { position: relative; flex-direction: column; align-items: stretch; gap: 0; padding: 0; background: rgba(255, 255, 255, .78); border: 1px solid rgba(255, 255, 255, .7); border-radius: 22px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 12px 32px -8px rgba(31, 38, 135, .18); }
+.hero-card textarea { width: 100%; padding: 18px 20px 10px; min-height: 64px; font-size: 17px; }
+.hero-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px 10px 12px; border-top: 1px solid hsla(240, 12%, 50%, .1); }
+.tb-left, .tb-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tb-left { flex-wrap: wrap; }
+.mode-toggle.compact { padding: 3px; box-shadow: none; background: hsla(240, 15%, 94%, .9); border-color: transparent; }
+.mode-toggle.compact button { padding: 4px 11px; font-size: 13px; gap: 6px; }
+.mode-toggle.compact button svg { width: 14px; height: 14px; }
+.hero-toolbar .kind-toggle { box-shadow: none; background: hsla(240, 15%, 94%, .9); border-color: transparent; }
+.hero-toolbar .model-pick { background: transparent; border-color: transparent; max-width: 230px; }
+.hero-toolbar .model-pick:hover { background: hsla(240, 15%, 94%, .9); }
+.hero-menu { top: calc(100% + 8px); bottom: auto; right: 0; text-align: left; }
+
+/* 3. ideas: quiet, clearly content */
+.ideas { margin-top: 26px; width: 100%; max-width: 720px; }
+.ideas-label { font-size: 13px; color: hsl(240, 6%, 52%); margin-bottom: 10px; }
+.ideas-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.idea { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 10px; font-size: 13.5px; color: var(--neutral-700);
+  background: transparent; border: 1px dashed hsla(240, 10%, 60%, .45); transition: background .2s, border-color .2s, color .2s; animation: fade-in .25s ease-out both; }
+.idea svg { width: 14px; height: 14px; color: hsl(240, 6%, 60%); transition: transform .2s, color .2s; }
+.idea:hover { background: rgba(255, 255, 255, .75); border-style: solid; border-color: hsla(280, 60%, 70%, .6); color: var(--neutral-900); }
+.idea:hover svg { color: var(--primary); transform: translate(1px, -1px); }
+body.intro .idea { animation: slide-up-fade-in .4s cubic-bezier(.25, .46, .45, .94) both; animation-delay: calc(var(--i, 0) * 60ms + 700ms); }
+body.intro .ideas-label { animation: fade-in .4s .65s both; }
+
+@media (max-width: 640px) {
+  .hero-toolbar { flex-wrap: wrap; }
+  .tb-left { width: 100%; }
+  .tb-right { width: 100%; justify-content: space-between; }
+  .mode-toggle.compact button span { white-space: nowrap; }
+  .hero-toolbar .model-pick { max-width: 200px; padding-left: 4px; }
+  .ideas-list { justify-content: flex-start; }
+  .ideas-label { text-align: left; }
+  .mode-switch { gap: 18px; }
+}
+@media (max-width: 640px) {
+  .tb-left { flex-wrap: nowrap; gap: 6px; }
+  .mode-toggle.compact button { padding: 4px 9px; font-size: 12.5px; }
+  .mode-toggle.compact button svg { display: none; }
+  .hero-toolbar .kind-toggle button { padding: 4px 10px; font-size: 12.5px; }
+  .ideas-list { display: grid; gap: 6px; }
+  .idea { justify-content: flex-start; text-align: left; width: 100%; }
+}
+.hero-card { z-index: 6; } .hero-card:has(.hero-menu:not([hidden])) { z-index: 30; }
