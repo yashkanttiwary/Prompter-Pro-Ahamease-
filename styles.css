@@ -749,3 +749,4 @@ body.intro .ideas-label { animation: fade-in .4s .65s both; }
 .switch-notes + .run-timer { margin-top: 10px; }
 .switch-notes:last-child { margin-bottom: 16px; }
 @media (max-width: 640px) { .switch-notes { margin-left: 16px; margin-right: 16px; } }
+.pchip.depth { background: hsla(220, 70%, 55%, .12); color: hsl(220, 55%, 32%); }
