@@ -78,16 +78,17 @@
   $('ideaChips').innerHTML = IDEA_POOL.slice(0, 6).map((i, n) => `<button class="idea" type="button" style="--i:${n}" data-idea="${esc(i)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg><span>${esc(i)}</span></button>`).join('');
   $('ideaChips').onclick = e => { const b = e.target.closest('[data-idea]'); if (b) { $('brainHeroInput').value = b.dataset.idea; autosize($('brainHeroInput')); $('brainHeroInput').focus(); } };
   $('brainComposer').addEventListener('submit', e => {
-    e.preventDefault(); const t = $('brainHeroInput').value.trim(); if (!t) { $('brainHeroInput').focus(); return; }
+    e.preventDefault(); if (fixing) return; const t = $('brainHeroInput').value.trim(); if (!t) { $('brainHeroInput').focus(); return; }
     $('brainHeroInput').value = ''; autosize($('brainHeroInput')); openStudio(); send(t);
   });
   addEventListener('keydown', e => {
     if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !$('studio').open && $('modeBrain').getAttribute('aria-selected') === 'true') { e.preventDefault(); setHeroMode('search'); }
   }, true);
 
+  let fixing = null; // the textarea Fix & Complete is working on
   for (const ta of [$('brainHeroInput'), $('studioInput')]) {
     ta.addEventListener('input', () => { autosize(ta); if (ta === $('studioInput')) updateComposer(); });
-    ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ta.form.requestSubmit(); } });
+    ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!fixing) ta.form.requestSubmit(); } });
   }
   function autosize(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 220) + 'px'; }
 
@@ -132,13 +133,13 @@
 
   $('studioForm').addEventListener('submit', e => {
     e.preventDefault(); const t = $('studioInput').value.trim();
-    if ((!t && !attachments.length) || busy) return;
+    if ((!t && !attachments.length) || busy || fixing) return;
     $('studioInput').value = ''; autosize($('studioInput')); updateComposer(); send(t);
   });
   function updateComposer() {
     const typing = $('studioInput').value.trim().length > 0;
     $('fixWrap').classList.toggle('show', typing);
-    $('studioSend').disabled = busy || (!typing && !attachments.length);
+    $('studioSend').disabled = busy || !!fixing || (!typing && !attachments.length);
   }
 
   /* ---------- attachments (text files) ---------- */
@@ -171,16 +172,35 @@
   };
 
   /* ---------- Fix & Complete (from Ahamease) ---------- */
+  function fixState(ta, wrap, on) {
+    const form = ta.form, btn = wrap.querySelector('.fix-btn'), label = wrap.querySelector('.fix-label'), send = form.querySelector('[type=submit]');
+    wrap.classList.toggle('working', on); form.classList.toggle('fixing', on);
+    ta.readOnly = on; ta.setAttribute('aria-busy', String(on)); send.disabled = on;
+    label.textContent = on ? 'Fixing' : 'Fix & Complete';
+    btn.title = on ? 'Stop fixing and keep your original text' : 'Correct grammar and spelling, then complete your thought';
+    btn.setAttribute('aria-label', on ? 'Fixing your text. Press to stop.' : 'Fix and complete my text');
+    $('fixStatus').textContent = on ? 'Fixing and completing your text.' : '';
+  }
   async function fixAndComplete(ta, wrap) {
+    if (fixing) { if (controller) controller.abort(); return; }
     const t = ta.value.trim(); if (!t || busy) return;
     if (!await hasKey()) { openSettings(); return; }
-    wrap.classList.add('working');
+    const original = ta.value; fixing = ta; fixState(ta, wrap, true);
+    const t0 = Date.now(), est = estimate('fix'), timeEl = wrap.querySelector('.fix-time');
+    const paint = () => { const e = Date.now() - t0; timeEl.textContent = e > est.ms * 1.5 ? `${clock(e)}, longer than usual` : `${clock(e)} of ~${clock(est.ms)}`; };
+    paint(); const tick = setInterval(paint, 500); let ok = false;
     try {
       const sys = 'You are an AI writing assistant. Correct grammar, spelling and punctuation in the user\'s text, then complete the thought concisely and naturally. Respond ONLY with the corrected and completed text, with no commentary, quotes or markdown. Keep the original tone, language mix (for example Hinglish) and intent. If it is already correct and complete, return it unchanged.';
-      const out = await stream(sys, [{ role: 'user', parts: [{ text: t }] }], () => {});
-      ta.value = out.trim(); autosize(ta); updateComposer(); updateHeroFix(); AHA.notify('Text fixed and completed');
-    } catch (err) { if (err.name !== 'AbortError') AHA.notify(cleanError(err.message)); }
-    finally { wrap.classList.remove('working'); controller = null; }
+      const out = await stream(sys, [{ role: 'user', parts: [{ text: t }] }], live => { ta.value = live.replace(/^\s+/, ''); autosize(ta); });
+      if (!out.trim()) throw new Error('The model returned no text. Your text is unchanged.');
+      ta.value = out.trim(); ok = true; timingSave('fix', Date.now() - t0); $('fixStatus').textContent = 'Text fixed and completed.'; AHA.notify(`Text fixed and completed in ${clock(Date.now() - t0)}`);
+    } catch (err) {
+      ta.value = original;
+      AHA.notify(err.name === 'AbortError' ? 'Fix & Complete stopped. Your text is unchanged.' : cleanError(err.message));
+    } finally {
+      clearInterval(tick); timeEl.textContent = ''; fixing = null; controller = null; fixState(ta, wrap, false);
+      autosize(ta); updateComposer(); updateHeroFix(); ta.focus();
+    }
   }
   $('fixBtn').onclick = () => fixAndComplete($('studioInput'), $('fixWrap'));
   $('heroFixBtn').onclick = () => fixAndComplete($('brainHeroInput'), $('heroFixWrap'));
@@ -490,7 +510,7 @@ ${cat}`;
   async function understand(context) {
     const sys = `You are the first stage of Ahamease Brain: understanding the task. Read the user's request and conversation carefully and work out what they actually want to accomplish. Do not solve it, research it or write the prompt yet.
 
-Write only these sections, specific and concise, no preamble, under 260 words:
+Write only these sections, specific and concise, no preamble, under 260 words. Format: plain text, each label exactly as written followed by its content on the same line (for example 'NORTH STAR: …'); no markdown bold, headings or bullets before the labels.
 REAL GOAL: what the user is ultimately trying to achieve, beyond the literal wording.
 DELIVERABLE: exactly what should be produced (a prompt, system prompt or skill, and for what).
 WHO USES IT: the person or system that will run it, and the end audience of its output.
@@ -508,7 +528,7 @@ AMBIGUITIES: what is unclear and would change the result, or 'none'.`;
 
 Think beyond the literal request: what is the user ultimately trying to achieve, what would make the result remarkable rather than competent, and what would a world-class practitioner in this field produce?
 
-Write only these sections, concrete and specific to this task, no preamble, under 320 words:
+Write only these sections, concrete and specific to this task, no preamble, under 320 words. Format: plain text, each label exactly as written followed by its content on the same line (for example 'NORTH STAR: …'); no markdown bold, headings or bullets before the labels.
 NORTH STAR: one sentence describing the best possible outcome.
 WHAT THE BEST RESULT DOES: 3 to 5 bullets on its effect on the user and the end audience.
 QUALITIES THAT MAKE IT EXCEPTIONAL: 4 to 7 concrete bullets.
@@ -680,18 +700,96 @@ ${skills}`;
 
   /* ---------- generation: route -> draft -> critique ---------- */
   const STAGES = [['understand', 'Understanding the task you want to accomplish'], ['envision', 'Envisioning the best possible outcome'], ['research', 'Researching current best practice on the web'], ['route', 'Planning: choosing skills, techniques and references'], ['draft', 'Drafting with the selected techniques'], ['critic', 'Critiquing against the quality bar and refining']];
+  /* ---------- timing: elapsed time and estimates measured from this browser's past runs ---------- */
+  const TIMING_KEY = 'ahamease-timing';
+  // rough starting points (seconds) used only until this browser has measured real runs
+  const PRIOR = { understand: 8, envision: 10, research: 25, route: 12, draft: 45, critic: 45, fix: 6 };
+  const tkey = op => `${active().id}:${active().model}:${op}`;
+  function timingSave(op, ms) {
+    if (!(ms > 300)) return;
+    const t = store.get(TIMING_KEY, {});
+    for (const k of [tkey(op), op]) t[k] = [...(t[k] || []), Math.round(ms)].slice(-7);
+    store.set(TIMING_KEY, t);
+  }
+  // median of recent runs for this model, else for any model, else the rough prior
+  function estimate(op) {
+    const t = store.get(TIMING_KEY, {}), xs = t[tkey(op)] || t[op];
+    if (xs && xs.length) { const v = [...xs].sort((a, b) => a - b); return { ms: v[Math.floor(v.length / 2)], measured: true }; }
+    return { ms: (PRIOR[op] || 15) * 1000, measured: false };
+  }
+  const clock = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  let lastActivity = 0; const activity = () => { lastActivity = Date.now(); };
+
+  let run = null; // the Brain run in progress: { el, start, stage, stageStart, took: {}, order: [], timer }
+  function runStart(el, order) {
+    run = { el, start: Date.now(), stage: null, stageStart: 0, took: {}, order, timer: 0 };
+    el.querySelector('.message-bubble').insertAdjacentHTML('beforeend', '<div class="run-timer" aria-hidden="true"></div>');
+    run.timer = setInterval(runPaint, 1000);
+  }
+  function runStage(id) {
+    if (!run || run.stage === id) return;
+    const now = Date.now();
+    if (run.stage) { run.took[run.stage] = now - run.stageStart; timingSave(run.stage, run.took[run.stage]); }
+    run.stage = id; run.stageStart = now; activity();
+  }
+  function runEnd(ok) {
+    if (!run) return;
+    clearInterval(run.timer);
+    const r = run; run = null;
+    const box = r.el.querySelector('.run-timer'); if (!box) return;
+    if (!ok) { box.remove(); return; }
+    if (r.stage) timingSave(r.stage, Date.now() - r.stageStart);
+    box.classList.add('done'); box.textContent = `Built in ${clock(Date.now() - r.start)}`;
+  }
+  function runPaint() {
+    if (!run) return;
+    const box = run.el.querySelector('.run-timer'), now = Date.now(); if (!box) return;
+    const inStage = now - run.stageStart, cur = run.stage ? estimate(run.stage) : { ms: 0, measured: true };
+    const later = run.order.slice(run.order.indexOf(run.stage) + 1).map(estimate);
+    const over = inStage > cur.ms * 1.3;
+    const left = Math.max(cur.ms - inStage, over ? 3000 : 1000) + later.reduce((a, e) => a + e.ms, 0);
+    const rough = !cur.measured || later.some(e => !e.measured);
+    const quiet = now - lastActivity > 12000;
+    let status = over ? 'This step is taking longer than usual' : left < 4000 ? 'Almost done' : `About ${clock(left)} left${rough ? ' (rough estimate)' : ''}`;
+    if (quiet && inStage > 12000) status += `. Waiting for the model to respond`;
+    else if (now - lastActivity < 2500 && inStage > 1500) status += `. Receiving text`;
+    box.innerHTML = `<span class="rt-elapsed">${clock(now - run.start)}</span><span class="rt-status">${status}</span>`;
+    const li = run.el.querySelector('.stages li.active .stage-time'); if (li) li.textContent = clock(inStage);
+  }
   function stagesHtml(active, done, deep, extra = '') {
     const web = researchMode() !== 'off' && SEARCH_PROVIDERS[active_id()];
-    return `<ol class="stages">${STAGES.filter(s => (deep || s[0] !== 'critic') && (web || s[0] !== 'research')).map(([id, label]) => `<li class="${done.includes(id) ? 'done' : id === active ? 'active' : ''}"><span class="stage-dot" aria-hidden="true"></span>${label}</li>`).join('')}</ol>${extra}`;
+    const list = STAGES.filter(s => (deep || s[0] !== 'critic') && (web || s[0] !== 'research'));
+    runStage(active);
+    const t = id => run && run.took[id] ? clock(run.took[id]) : id === active && run ? clock(Date.now() - run.stageStart) : '';
+    setTimeout(runPaint, 0);
+    return `<ol class="stages">${list.map(([id, label]) => `<li class="${done.includes(id) ? 'done' : id === active ? 'active' : ''}"><span class="stage-dot" aria-hidden="true"></span><span class="stage-name">${label}</span><span class="stage-time">${t(id)}</span></li>`).join('')}</ol>${extra}`;
   }
   function active_id() { return active().id; }
+  // read one labelled field from a stage's output, whatever markdown the model wrapped it in:
+  // "NORTH STAR: x", "**NORTH STAR:** x", "**North star:**\nx", "## North star\nx", "- North Star — x"
+  function field(text, label) {
+    const lines = String(text || '').replace(/\r/g, '').split('\n');
+    const head = new RegExp('^[\\s>#*_\\-•]*' + label.replace(/ /g, '\\s+') + '[\\s*_]*(?:[:\\-–—][\\s*_]*)?(.*)$', 'i');
+    const tidy = v => v.replace(/\*\*|__/g, '').replace(/^[\s*_\-•:"“]+|[\s*_"”]+$/g, '').trim();
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i].match(head); if (!m) continue;
+      let v = tidy(m[1]);
+      for (let j = i + 1; !v && j < lines.length && j <= i + 3; j++) {
+        const next = lines[j].trim(); if (!next) continue;
+        if (/^[\s>#*_\-•]*[A-Z][A-Za-z ]{2,30}[\s*_]*:/.test(next) && !/^[\s>*_\-•]*[a-z]/.test(next) && /[A-Z]{3,}|^#/.test(next)) break; // the next label, so this one was empty
+        v = tidy(next);
+      }
+      if (v) return v;
+    }
+    return '';
+  }
   function goalHtml(u) {
-    const g = (u.match(/REAL GOAL:\s*(.+)/i) || [])[1];
-    return g ? `<p class="vision-line goal"><b>Goal:</b> ${esc(g.trim())}</p>` : '';
+    const g = field(u, 'REAL GOAL');
+    return g ? `<p class="vision-line goal"><b>Goal:</b> ${esc(g)}</p>` : '';
   }
   function visionHtml(v) {
-    const star = (v.match(/NORTH STAR:\s*(.+)/i) || [])[1];
-    return star ? `<p class="vision-line"><b>North star:</b> ${esc(star.trim())}</p>` : '';
+    const star = field(v, 'NORTH STAR');
+    return star ? `<p class="vision-line"><b>North star:</b> ${esc(star)}</p>` : '';
   }
   function planChips(plan) {
     const sk = plan.skills.map(id => (skillIndex.find(s => s.id === id) || {}).name || id);
@@ -713,7 +811,10 @@ ${skills}`;
     busy = true; setThinking(true);
     const deep = store.get('ahamease-quality', 'deep') === 'deep';
     const userText = text + files.map(f => `\n\nAttached file "${f.name}":\n<<<FILE\n${clip(f.text, 60000)}\nFILE>>>`).join('');
-    const el = bubble('assistant', stagesHtml('understand', [], deep), 'streaming');
+    const webOn0 = researchMode() !== 'off' && Boolean(SEARCH_PROVIDERS[active().id]);
+    const el = bubble('assistant', '', 'streaming');
+    runStart(el, STAGES.map(s => s[0]).filter(id => (deep || id !== 'critic') && (webOn0 || id !== 'research')));
+    el.querySelector('.msg-body').innerHTML = stagesHtml('understand', [], deep);
     const body = () => el.querySelector('.msg-body');
     lastUsed = null;
     const onSwitch = (from, to, why) => AHA.notify(`${from} ${why}. Switching to ${to}.`);
@@ -734,7 +835,7 @@ ${skills}`;
       if (plan.needs_questions) {
         const q = plan.questions.map((x, i) => `${i + 1}. ${x}`).join('\n');
         history.push({ role: 'model', parts: [{ text: `BEGIN_QUESTIONS\n${q}\nEND_QUESTIONS` }] });
-        el.classList.remove('streaming');
+        runEnd(false); el.classList.remove('streaming');
         body().innerHTML = `<p>Before I build this, a few quick questions so it fits exactly:</p>${md(q)}<p class="note">Answer in one message. Skip any you like and I'll go with sensible defaults.</p>${planChips(plan)}`;
         return scrollThread();
       }
@@ -752,6 +853,7 @@ ${skills}`;
         } catch (e) { if (e.name === 'AbortError') throw e; changes = ['The refinement pass failed, so this is the first draft.']; }
       }
       history.push({ role: 'model', parts: [{ text: final }] });
+      runEnd(true);
       renderFinal(el, final, plan, changes);
       if (lastUsed && (lastUsed.used !== lastUsed.requested || lastUsed.switchedProvider)) body().insertAdjacentHTML('beforeend', `<p class="note fallback-note">${esc(lastUsed.requested)} was unavailable, so this answer used <b>${esc(lastUsed.used)}</b>${lastUsed.switchedProvider ? ` on ${esc(lastUsed.provider)}` : ''}. The Brain keeps skipping unavailable models until they reset.</p>`);
     } catch (err) {
@@ -763,7 +865,7 @@ ${skills}`;
         body().innerHTML = `<p>${esc(err.friendly ? err.message : cleanError(err.message || 'Something went wrong.'))}</p>
           <div class="err-actions"><button class="primary small-primary" type="button" data-retry>Retry</button><button class="ghost small" type="button" data-change-model>Change model</button>${err.friendly || /key|403|quota/i.test(err.message) ? '<button class="ghost small" type="button" data-open-settings>Open settings</button>' : ''}</div>`;
       }
-    } finally { busy = false; setThinking(false); controller = null; updateComposer(); updatePick(); }
+    } finally { runEnd(false); busy = false; setThinking(false); controller = null; updateComposer(); updatePick(); }
   }
   function cleanError(m) {
     // turn long provider dumps into one readable sentence
@@ -907,7 +1009,7 @@ ${skills}`;
     for (let part = 0; part < 6; part++) {
       finishFlag = null;
       let piece = '';
-      try { piece = await onceRaw(a, system, msgs, t => onText(total + t)); }
+      try { piece = await onceRaw(a, system, msgs, t => { activity(); onText(total + t); }); }
       catch (e) { if (part === 0) throw e; break; }
       total += piece;
       if (finishFlag !== 'length') break;

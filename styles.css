@@ -437,14 +437,33 @@ body.brain-thinking .landing-orb::before, body.brain-thinking .hero-orb::before 
 .file-chip button { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; line-height: 1; color: var(--neutral-500); }
 .file-chip button:hover { background: hsl(240, 10%, 88%); }
 .sent-files .file-chip { padding-right: 12px; background: rgba(255, 255, 255, .7); }
-.fix-wrap { display: flex; align-items: center; gap: 8px; max-width: 0; opacity: 0; overflow: hidden; transition: max-width .3s, opacity .3s; }
-.fix-wrap.show { max-width: 200px; opacity: 1; }
-.fix-wrap span { font-size: 12px; font-weight: 500; color: hsl(240, 6%, 50%); white-space: nowrap; user-select: none; }
-.fix-wrap.working .typing-orb { animation: typing-orb-flow .8s ease-in-out infinite alternate, spin 1.6s linear infinite; }
+.fix-wrap { display: none; flex: none; align-items: center; }
+.fix-wrap.show, .fix-wrap.working { display: flex; animation: fix-in .25s ease-out both; }
+@keyframes fix-in { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
+.fix-btn { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 3px; border-radius: 999px; flex: none;
+  font-size: 12.5px; font-weight: 500; color: hsl(240, 6%, 40%); white-space: nowrap; background: transparent; transition: background .2s, color .2s; }
+.fix-btn:hover { background: hsla(240, 15%, 94%, .9); color: var(--neutral-900); }
+.fix-btn:hover .typing-orb { transform: scale(1.08); }
+.fix-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.fix-btn:disabled { cursor: default; }
+/* working: spinning ring around the orb, live label, the text box shimmers while the fixed text streams in */
+.fix-wrap.working .fix-btn { background: var(--primary-soft); color: var(--primary-ink); }
+.fix-wrap.working .fix-btn::before { content: ''; position: absolute; left: 0; top: 50%; width: 34px; height: 34px; margin-top: -17px; border-radius: 50%;
+  border: 2px solid hsla(280, 70%, 60%, .18); border-top-color: var(--primary); animation: spin .8s linear infinite; }
+.fix-wrap.working .typing-orb { animation: typing-orb-flow .8s ease-in-out infinite alternate; }
+.fix-wrap.working .fix-label::after { content: ''; display: inline-block; width: 1.2em; text-align: left; animation: fix-dots 1.2s steps(1) infinite; }
+@keyframes fix-dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+form.fixing textarea { color: hsl(240, 6%, 38%); caret-color: transparent; cursor: progress;
+  background-image: linear-gradient(100deg, transparent 30%, hsla(280, 80%, 70%, .14) 50%, transparent 70%); background-size: 220% 100%; animation: fix-shimmer 1.4s linear infinite; }
+@keyframes fix-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+.hero-card.fixing, .chat-composer.fixing { box-shadow: 0 0 0 2px hsla(280, 70%, 60%, .35), 0 12px 32px -8px rgba(31, 38, 135, .22); transition: box-shadow .3s; }
+@media (prefers-reduced-motion: reduce) {
+  .fix-wrap.working .fix-btn::before, form.fixing textarea, .fix-wrap.working .typing-orb { animation: none; }
+  .fix-wrap.working .fix-label::after { animation: none; content: '...'; }
+}
 .typing-orb { position: relative; width: 28px; height: 28px; border-radius: 50%; flex: none; overflow: hidden;
   background: radial-gradient(circle at 65% 35%, hsla(290, 50%, 85%, .8), transparent 50%), radial-gradient(circle at 30% 70%, hsla(200, 60%, 88%, .7), transparent 60%), hsl(260, 40%, 92%);
   animation: typing-orb-flow 6s ease-in-out infinite alternate; transition: transform .2s ease-out; }
-.typing-orb:hover { transform: scale(1.1); }
 .typing-orb::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle 80px at 40% 35%, hsla(0, 0%, 100%, .6), transparent 50%); }
 @keyframes typing-orb-flow { 0%, 100% { transform: scale(1) rotate(0); } 50% { transform: scale(1.05) rotate(3deg); } }
 .pin { max-width: 768px; margin: 0 auto 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 12px; background: var(--primary-soft); color: var(--primary-ink); font-size: 14px; }
@@ -643,7 +662,10 @@ body.intro .hero .composer:not([hidden]) { animation: slide-up-fade-in .6s .6s b
 .hero-card textarea { width: 100%; padding: 18px 20px 10px; min-height: 64px; font-size: 17px; }
 .hero-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px 10px 12px; border-top: 1px solid hsla(240, 12%, 50%, .1); }
 .tb-left, .tb-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.tb-left { flex-wrap: wrap; }
+.tb-left { flex: none; flex-wrap: nowrap; }
+.tb-right { flex: 1 1 auto; justify-content: flex-end; }
+.model-pick { min-width: 0; flex: 0 1 auto; }
+.tools-right { min-width: 0; } .tools-left { flex: none; }
 .mode-toggle.compact { padding: 3px; box-shadow: none; background: hsla(240, 15%, 94%, .9); border-color: transparent; }
 .mode-toggle.compact button { padding: 4px 11px; font-size: 13px; gap: 6px; }
 .mode-toggle.compact button svg { width: 14px; height: 14px; }
@@ -664,10 +686,13 @@ body.intro .hero .composer:not([hidden]) { animation: slide-up-fade-in .6s .6s b
 body.intro .idea { animation: slide-up-fade-in .4s cubic-bezier(.25, .46, .45, .94) both; animation-delay: calc(var(--i, 0) * 60ms + 700ms); }
 body.intro .ideas-label { animation: fade-in .4s .65s both; }
 
-@media (max-width: 640px) {
+@media (max-width: 780px) {
   .hero-toolbar { flex-wrap: wrap; }
   .tb-left { width: 100%; }
-  .tb-right { width: 100%; justify-content: space-between; }
+  .tb-right { width: 100%; justify-content: flex-start; }
+  .tb-right .send { margin-left: auto; }
+}
+@media (max-width: 640px) {
   .mode-toggle.compact button span { white-space: nowrap; }
   .hero-toolbar .model-pick { max-width: 200px; padding-left: 4px; }
   .ideas-list { justify-content: flex-start; }
@@ -686,10 +711,8 @@ body.intro .ideas-label { animation: fade-in .4s .65s both; }
 
 .pchip.tech { background: hsla(150, 50%, 45%, .12); color: hsl(150, 50%, 26%); }
 .how .muted, .muted { color: var(--neutral-500); }
-.hero-toolbar .fix-wrap.show { max-width: 170px; }
-@media (max-width: 640px) { .hero-toolbar .fix-wrap span { display: none; } .hero-toolbar .fix-wrap.show { max-width: 40px; } }
 .pchip.web { background: hsla(35, 90%, 55%, .16); color: hsl(30, 70%, 30%); }
-.fix-wrap:not(.show) { visibility: hidden; }
+
 
 /* GitHub sync */
 .gh-state { font-size: 13px; color: var(--neutral-500); }
@@ -703,3 +726,20 @@ body.intro .ideas-label { animation: fade-in .4s .65s both; }
 .vision-box { font-size: 13px; background: hsla(240, 15%, 96%, .9); border-radius: 10px; padding: 8px 12px; margin-top: 6px; }
 .vision-box p, .vision-box ul { margin: 4px 0; }
 .msg:not(.streaming) .vision-line { display: none; }
+/* the chat composer never grows wider than the screen: the model name gives way first */
+.chat-composer, .composer-tools { min-width: 0; max-width: 100%; }
+.composer-tools .tools-right { flex: 0 1 auto; }
+@media (max-width: 420px) { .composer-tools .fix-label { display: none; } .composer-tools .fix-wrap.working .fix-label { display: inline; } .composer-tools .fix-btn { padding-right: 3px; } .composer-tools .fix-wrap.working .fix-btn { padding-right: 10px; } }
+
+/* timing: per-step times and a live estimate under the Brain's steps */
+.stages li .stage-name { flex: 0 1 auto; }
+.stages li .stage-time { margin-left: auto; font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--neutral-500); font-weight: 400; }
+.stages li.done .stage-time { color: hsl(150, 40%, 34%); }
+.run-timer { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: -6px 20px 0; padding: 10px 0 16px; border-top: 1px solid hsla(240, 12%, 50%, .1); font-size: 13px; color: var(--neutral-500); }
+.run-timer:empty { display: none; }
+.run-timer .rt-elapsed { font-size: 15px; font-weight: 600; color: var(--neutral-900); font-variant-numeric: tabular-nums; }
+.run-timer.done { font-size: 12.5px; border-top: 0; padding-top: 0; margin-top: -10px; }
+@media (max-width: 640px) { .run-timer { margin-left: 16px; margin-right: 16px; } }
+.fix-time { font-size: 11.5px; font-weight: 400; font-variant-numeric: tabular-nums; opacity: .8; }
+.fix-time:empty { display: none; }
+@media (max-width: 420px) { .composer-tools .fix-wrap.working .fix-time { display: none; } }

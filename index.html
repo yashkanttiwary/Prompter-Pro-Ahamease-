@@ -56,9 +56,8 @@
           </div>
           <div class="tb-right">
             <div class="fix-wrap" id="heroFixWrap">
-              <button type="button" class="typing-orb" id="heroFixBtn" aria-label="Fix and complete my text"></button>
-              <span>Fix &amp; Complete</span>
-            </div>
+                <button type="button" class="fix-btn" id="heroFixBtn" title="Correct grammar and spelling, then complete your thought"><span class="typing-orb" aria-hidden="true"></span><span class="fix-label">Fix &amp; Complete</span><span class="fix-time" aria-hidden="true"></span></button>
+              </div>
             <button type="button" class="model-pick" id="heroModelPick" aria-haspopup="listbox" aria-expanded="false" aria-controls="heroModelMenu"><span class="key-dot" aria-hidden="true"></span><span class="mp-label">Model</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
             <button class="send" type="submit" aria-label="Generate prompt">
               <svg viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
@@ -197,6 +196,7 @@
       <footer class="chat-footer">
         <div class="pin" id="pin" hidden></div>
         <form class="chat-composer focus-within-ring" id="studioForm" autocomplete="off">
+          <p class="sr" id="fixStatus" role="status" aria-live="polite"></p>
           <div class="attach-row" id="attachRow" hidden></div>
           <label class="sr" for="studioInput">Describe the prompt you want to create</label>
           <textarea id="studioInput" rows="1" placeholder="Describe the prompt you want to create..."></textarea>
@@ -209,8 +209,7 @@
                 <button type="button" role="radio" data-kind="skill" aria-checked="false" title="Generate a SKILL.md you can hand to an AI agent (Claude Skills, Custom GPT, Gem)">Skill</button>
               </div>
               <div class="fix-wrap" id="fixWrap">
-                <button type="button" class="typing-orb" id="fixBtn" aria-label="Fix and complete my text"></button>
-                <span>Fix &amp; Complete</span>
+                <button type="button" class="fix-btn" id="fixBtn" title="Correct grammar and spelling, then complete your thought"><span class="typing-orb" aria-hidden="true"></span><span class="fix-label">Fix &amp; Complete</span><span class="fix-time" aria-hidden="true"></span></button>
               </div>
             </div>
             <div class="tools-right">
