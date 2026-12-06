@@ -11,7 +11,8 @@ The site uses the Ahamease design language from the earlier Ahamease prompt buil
 
 The Brain writes prompts, system prompts and agent skills the way an expert prompt engineer would, in five stages:
 
-1. **Envision:** before anything else, the model thinks about the task and writes the pinnacle outcome: a north star, what the best result does for its audience, the qualities that make it exceptional, what mediocre looks like, and checkable signs of success. Every later stage aims at this.
+1. **Understand:** first the model works out what you actually want to accomplish: the real goal behind the wording, the deliverable, who will use it, the target model or tool, the domain, explicit and implied constraints, and any ambiguities. Every later stage reads this.
+1. **Envision:** next the model thinks about the task and writes the pinnacle outcome: a north star, what the best result does for its audience, the qualities that make it exceptional, what mediocre looks like, and checkable signs of success. Every later stage aims at this.
 2. **Research (web):** with Gemini (Google Search grounding), Claude (web search tool) or OpenRouter (web search tool), the model searches independently for current, model-specific techniques, including ones not in the library. Reused while you answer the Brain's questions. Off switch in Settings.
 3. **Plan:** reads the vision and research, then chooses expert skills, library techniques (by each technique's use-when / avoid-when notes), techniques found in research, reference prompts with the pattern to borrow, structure level, and whether to ask clarifying questions.
 4. **Draft:** your master brain prompt plus the vision, the research, the research techniques, the library techniques, the skills and the references. No length limit: if a model stops at its output limit, the Brain asks it to continue and stitches the parts together.
@@ -19,7 +20,7 @@ The Brain writes prompts, system prompts and agent skills the way an expert prom
 
 ### Technique library (`data/techniques.json`)
 
-87 techniques in 13 categories (specification, examples, reasoning, workflow, verification, perspective, creativity, agents, production, content, teaching, evaluation, and anti-patterns to remove), each with what it is, when to use it, when to avoid it (including on reasoning models), how to apply it and the evidence behind it. Browsable in the library under **Prompt techniques**. Edit `tools/techniques_src.py` and run `python3 -I tools/techniques_src.py data/techniques.json`.
+516 techniques in 22 categories (reasoning, specification, examples, image, video, audio, content, storytelling, creativity, engineering, agents, research, data, teaching, strategy, evaluation, verification, workflow, production, perspective, model adapters, and anti-patterns to remove), each with what it is, when to use it, when to avoid it (including on reasoning models), how to apply it and the evidence behind it. Browsable in the library under **Prompt techniques**. The planner sees every general technique plus every technique for the task's domains (up to 320 per request) and picks up to 30 for the drafter. Edit `tools/techniques_src.py` or a pack in `tools/techniques/`, then run `python3 -I tools/build_techniques.py data/techniques.json`.
 
 ### Save prompts to GitHub
 
