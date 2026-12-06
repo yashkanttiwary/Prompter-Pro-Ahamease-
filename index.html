@@ -72,7 +72,8 @@
         <input id="search" type="search" autocomplete="off" spellcheck="false" placeholder="Search 163 prompts by name, purpose or any phrase inside them">
         <kbd class="kbd" aria-hidden="true">/</kbd>
       </div>
-      <div class="ideas" id="ideaWrap">
+      <button type="button" class="hero-resume" id="heroResume" hidden>Open your last chat</button>
+          <div class="ideas" id="ideaWrap">
         <p class="ideas-label" id="ideasLabel">Try one of these</p>
         <div class="ideas-list" id="ideaChips" aria-labelledby="ideasLabel"></div>
       </div>
@@ -190,7 +191,8 @@
           <h2 class="landing-title">Build your perfect prompt</h2>
           <p class="landing-sub">The Brain reads your library of 163 prompts, works out what kind of work you need, and writes a prompt you can paste anywhere.</p>
         </section>
-        <div class="thread" id="thread" aria-live="polite"></div>
+        <div class="thread" id="thread" role="log" aria-label="Conversation" aria-live="off"></div>
+        <p class="sr" id="brainStatus" role="status" aria-live="polite"></p>
       </main>
 
       <footer class="chat-footer">
@@ -246,6 +248,16 @@
           <button type="button" class="key-eye" id="keyEye" aria-label="Show key" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
         </span>
       </label>
+
+      <details class="backup-keys" id="backupKeys">
+        <summary>Backup keys <span id="backupCount">(optional)</span></summary>
+        <p class="hint">Add up to 3 more keys for this provider. When a key is rejected or runs out of quota, the Brain moves to the next key on the same model before it switches models. Keys from the same project or account usually share one quota, so use keys with separate quotas.</p>
+        <label class="modal-field">Backup key 1<input class="backup-key" id="aiKey2" type="password" spellcheck="false" autocomplete="off" placeholder="Optional"></label>
+        <label class="modal-field">Backup key 2<input class="backup-key" id="aiKey3" type="password" spellcheck="false" autocomplete="off" placeholder="Optional"></label>
+        <label class="modal-field">Backup key 3<input class="backup-key" id="aiKey4" type="password" spellcheck="false" autocomplete="off" placeholder="Optional"></label>
+        <button type="button" class="ghost small" id="backupEye" aria-pressed="false">Show backup keys</button>
+      </details>
+      <label class="check-row"><input type="checkbox" id="sessionKeys"> Forget my keys when I close this tab (safer on a shared computer)</label>
 
       <div class="modal-field">
         <label for="aiModelSelect">Model</label>

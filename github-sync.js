@@ -68,10 +68,23 @@
     const files = Array.isArray(list) ? list.filter(f => f.type === 'file' && f.name.endsWith('.md')) : [];
     const local = AHA.prompts.filter(p => p.origin === 'mine');
     const localIds = new Set(local.map(p => p.id));
-    let pulled = 0, pushed = 0;
+    let pulled = 0, pushed = 0, updated = 0;
     for (const f of files) {
       const m = f.name.match(/-(g[a-z0-9]+)\.md$/);
-      if (m && localIds.has(m[1])) { const p = AHA.byId.get(m[1]); if (p && (!p.gh || p.gh.sha !== f.sha)) AHA.updateLocal(p.id, { gh: { path: f.path, sha: f.sha, url: fileUrl(cfg, f.path) } }); continue; }
+      if (m && localIds.has(m[1])) {
+        const p = AHA.byId.get(m[1]);
+        if (p && (!p.gh || p.gh.sha !== f.sha)) {
+          // the file changed on GitHub: bring the new version into this browser
+          const info = { gh: { path: f.path, sha: f.sha, url: fileUrl(cfg, f.path) } };
+          try {
+            const full = await gh(cfg, `/repos/${cfg.repo}/contents/${enc(f.path)}?ref=${encodeURIComponent(cfg.branch)}`);
+            const doc = fromMarkdown(unb64(full.content || ''));
+            if (doc && doc.text && (doc.text !== p.text || doc.title !== p.title)) { Object.assign(info, { text: doc.text, title: doc.title || p.title, mission: doc.mission || p.mission, category: doc.category || p.category }); updated++; }
+          } catch { /* keep the local copy if the file cannot be read */ }
+          AHA.updateLocal(p.id, info);
+        }
+        continue;
+      }
       const full = await gh(cfg, `/repos/${cfg.repo}/contents/${enc(f.path)}?ref=${encodeURIComponent(cfg.branch)}`);
       const doc = fromMarkdown(unb64(full.content || ''));
       if (!doc || localIds.has(doc.id)) continue;
@@ -80,8 +93,8 @@
     }
     for (const p of AHA.prompts.filter(x => x.origin === 'mine' && !x.gh)) { await push(cfg, p); pushed++; }
     cfg.lastSync = Date.now(); set(cfg); status(cfg);
-    if (!quiet || pulled || pushed) notify(`GitHub synced: ${pulled} pulled, ${pushed} pushed`);
-    return { pulled, pushed };
+    if (!quiet || pulled || pushed || updated) notify(`GitHub synced: ${pulled} new from GitHub, ${updated} updated from GitHub, ${pushed} pushed`);
+    return { pulled, pushed, updated };
   }
 
   /* ---------- events from the library ---------- */

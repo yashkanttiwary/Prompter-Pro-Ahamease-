@@ -20,6 +20,12 @@ const MAX_BODY = 260_000;
 const WINDOW_MS = 10 * 60 * 1000;
 const OWNER_LIMIT = Number(process.env.BRAIN_RATE_LIMIT || 12);
 const RELAY_LIMIT = 60;
+function sameOrigin(req) {
+  const origin = req.headers.origin; if (!origin) return false;
+  let host; try { host = new URL(origin).host; } catch { return false; }
+  const own = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+  return host === own || /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) || /^prompter-pro-ahamease[a-z0-9-]*\.vercel\.app$/.test(host);
+}
 const hits = new Map();
 
 function limited(bucket, max) {
@@ -88,6 +94,8 @@ async function listModels(id, key) {
 module.exports = async function handler(req, res) {
   if (req.method === 'GET') return json(res, 200, { providers: configured(), serverKey: configured().length > 0 });
   if (req.method !== 'POST') return json(res, 405, { error: 'Use GET or POST.' });
+  // only this site's own pages may use the relay (browsers always send Origin on POST); blocks other websites using it as a free proxy
+  if (!sameOrigin(req)) return json(res, 403, { error: 'This endpoint only serves the Ahamease site.' });
 
   let body;
   try { body = await readBody(req); } catch (e) { return json(res, e.message === 'too_large' ? 413 : 400, { error: e.message === 'too_large' ? 'Request too large.' : 'Invalid JSON.' }); }
@@ -97,7 +105,7 @@ module.exports = async function handler(req, res) {
   const userKey = typeof body.userKey === 'string' && body.userKey.trim() ? body.userKey.trim() : '';
   const key = userKey || process.env[p.env];
   if (!key) return json(res, 503, { error: `No key for ${id}. Add your key in Settings.` });
-  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+  const ip = String(req.headers['x-real-ip'] || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
   if (limited(`${userKey ? 'relay' : 'owner'}:${ip}`, userKey ? RELAY_LIMIT : OWNER_LIMIT)) {
     return json(res, 429, { error: userKey ? 'Too many requests. Wait a few minutes.' : `Shared limit reached (${OWNER_LIMIT} per 10 minutes). Add your own key in Settings, or wait a few minutes.` });
   }

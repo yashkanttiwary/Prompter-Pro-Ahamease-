@@ -755,3 +755,20 @@ body.intro .ideas-label { animation: fade-in .4s .65s both; }
 .msg.steer { flex-direction: column; align-items: flex-end; }
 .steer-label { margin: 4px 4px 0; font-size: 12px; color: var(--neutral-500); text-align: right; }
 .kept-note { color: hsl(150, 45%, 28%); }
+
+/* backup keys */
+.backup-keys { margin: -4px 0 14px; padding: 10px 12px; border-radius: 12px; background: hsla(240, 20%, 96%, .8); }
+.backup-keys summary { cursor: pointer; font-size: 13.5px; font-weight: 600; color: var(--neutral-900); }
+.backup-keys summary span { font-weight: 400; color: var(--neutral-500); }
+.backup-keys .hint { margin: 8px 0 10px; font-size: 12.5px; line-height: 1.5; color: var(--neutral-500); }
+.backup-keys .modal-field { margin-bottom: 8px; }
+.backup-keys input { width: 100%; }
+.check-row { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 14px; font-size: 13px; color: var(--neutral-700, hsl(240,6%,30%)); }
+
+/* stop button while the Brain works, and the hero link back to a saved chat */
+.send-btn.stop svg { display: none; }
+.send-btn.stop::before { content: ''; width: 11px; height: 11px; border-radius: 3px; background: currentColor; }
+.send-btn.stop { box-shadow: 0 0 0 3px hsla(280, 70%, 60%, .25); }
+.hero-resume { display: inline-flex; margin: 12px auto 0; padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--primary-ink, hsl(270,60%,40%)); background: hsla(280, 80%, 70%, .12); }
+.hero-resume:hover { background: hsla(280, 80%, 70%, .2); }
+.hero-resume[hidden] { display: none !important; }

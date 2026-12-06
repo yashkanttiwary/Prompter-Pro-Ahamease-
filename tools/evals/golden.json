@@ -1,0 +1,158 @@
+[
+ {
+  "id": "img-product",
+  "request": "Write a prompt for an image model: hero shot of a matte black insulated water bottle for an Instagram ad, premium outdoorsy feel.",
+  "min_words": 150,
+  "must_include": [
+   "light|lighting",
+   "composition|framing|angle",
+   "aspect|ratio|1:1|4:5"
+  ]
+ },
+ {
+  "id": "vid-ad",
+  "request": "Prompt for a 20-second vertical video ad for a running shoe aimed at serious marathon runners, for Veo.",
+  "min_words": 400,
+  "must_include": [
+   "shot|scene",
+   "camera",
+   "second|duration",
+   "audience|runner"
+  ]
+ },
+ {
+  "id": "ad-copy",
+  "request": "I need a prompt that writes 5 Meta ad variations for a budget meal-kit brand targeting college students in India.",
+  "min_words": 300,
+  "must_include": [
+   "audience|student",
+   "variation",
+   "character|length|limit",
+   "tone|voice"
+  ]
+ },
+ {
+  "id": "campaign",
+  "request": "Make a prompt that plans a 6-week launch campaign for a new oat-milk brand across Instagram, YouTube and quick-commerce apps.",
+  "min_words": 600,
+  "must_include": [
+   "week|phase",
+   "channel|instagram|youtube",
+   "kpi|metric|measure",
+   "budget"
+  ]
+ },
+ {
+  "id": "script",
+  "request": "Prompt to write a 60-second explainer script about how UPI payments work, for a YouTube Shorts audience.",
+  "min_words": 300,
+  "must_include": [
+   "hook",
+   "second|timing",
+   "audience|viewer"
+  ]
+ },
+ {
+  "id": "coding-agent",
+  "request": "System prompt for a coding agent that refactors a legacy Django app to add type hints without changing behaviour.",
+  "min_words": 800,
+  "must_include": [
+   "test",
+   "behavio",
+   "type hint|typing|mypy",
+   "do not|never"
+  ]
+ },
+ {
+  "id": "research",
+  "request": "A prompt that produces a cited market brief on the electric two-wheeler market in tier-2 Indian cities.",
+  "min_words": 400,
+  "must_include": [
+   "source|cite|citation",
+   "date|as of|current",
+   "market size|segment"
+  ]
+ },
+ {
+  "id": "teaching",
+  "request": "Prompt for a tutor that teaches compound interest to a 15-year-old using the Socratic method.",
+  "min_words": 300,
+  "must_include": [
+   "question",
+   "example",
+   "check|understand"
+  ]
+ },
+ {
+  "id": "decision",
+  "request": "Prompt to help a founder decide between raising a seed round now or bootstrapping for 12 more months.",
+  "min_words": 400,
+  "must_include": [
+   "option|scenario",
+   "risk",
+   "assumption"
+  ]
+ },
+ {
+  "id": "data",
+  "request": "Prompt that analyses a CSV of e-commerce orders to find why repeat purchase rate dropped last quarter.",
+  "min_words": 400,
+  "must_include": [
+   "column|field|schema",
+   "cohort|segment",
+   "chart|visual",
+   "hypothes"
+  ]
+ },
+ {
+  "id": "support-agent",
+  "request": "System prompt for a customer support assistant for a fintech app: refunds, KYC questions, failed payments.",
+  "min_words": 800,
+  "must_include": [
+   "escalat",
+   "refund",
+   "kyc",
+   "never|do not"
+  ]
+ },
+ {
+  "id": "skill",
+  "request": "Create a skill that turns long podcast transcripts into 5 short-form clip briefs with hooks and timestamps.",
+  "min_words": 600,
+  "must_include": [
+   "timestamp",
+   "hook",
+   "step|procedure",
+   "output"
+  ]
+ },
+ {
+  "id": "rewrite-light",
+  "request": "Prompt that rewrites a formal email into a friendly two-line WhatsApp message.",
+  "min_words": 100,
+  "must_include": [
+   "friendly|casual|tone",
+   "two|2|short"
+  ]
+ },
+ {
+  "id": "brand-voice",
+  "request": "Prompt for writing product descriptions in a playful, witty brand voice for a sock subscription company.",
+  "min_words": 300,
+  "must_include": [
+   "voice|tone",
+   "example",
+   "length|word"
+  ]
+ },
+ {
+  "id": "thumbnail",
+  "request": "Prompt for designing a YouTube thumbnail for a video titled 'I tried 30 days of cold showers'.",
+  "min_words": 150,
+  "must_include": [
+   "text|title|words",
+   "face|expression|emotion",
+   "contrast|color|colour"
+  ]
+ }
+]

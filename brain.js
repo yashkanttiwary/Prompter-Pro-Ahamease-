@@ -39,12 +39,23 @@
     together:   { label: 'Together AI', kind: 'openai', base: 'https://api.together.xyz/v1', direct: false, models: [], keys: 'api.together.ai/settings/api-keys' },
     custom:     { label: 'Custom (any OpenAI-compatible endpoint: Ollama, LM Studio, vLLM, Azure...)', kind: 'openai', base: '', direct: true, models: [], keys: '' }
   };
+  // keys: the main key per provider; backups: up to 3 more per provider, tried in order when a key fails or runs out
+  // sessionKeys: keep keys in this tab only (sessionStorage), so they are forgotten when the tab closes
+  const SESSION_KEYS = 'ahamease-ai-keys';
+  const ss = { get() { try { return JSON.parse(sessionStorage.getItem(SESSION_KEYS) || 'null'); } catch { return null; } }, set(v) { try { v ? sessionStorage.setItem(SESSION_KEYS, JSON.stringify(v)) : sessionStorage.removeItem(SESSION_KEYS); } catch { /* unavailable */ } } };
   function cfg() {
     const c = store.get('ahamease-ai', null) || { provider: 'gemini', keys: {}, models: {}, base: '' };
-    const legacy = store.get(K.key, ''); if (legacy && !c.keys.gemini) { c.keys.gemini = legacy; store.del(K.key); store.set('ahamease-ai', c); }
+    c.keys = c.keys || {}; c.models = c.models || {}; c.backups = c.backups || {};
+    if (c.sessionKeys) { const s = ss.get() || {}; c.keys = { ...c.keys, ...(s.keys || {}) }; c.backups = { ...c.backups, ...(s.backups || {}) }; }
+    const legacy = store.get(K.key, ''); if (legacy && !c.keys.gemini) { c.keys.gemini = legacy; store.del(K.key); saveCfg(c); }
     return c;
   }
-  const saveCfg = c => store.set('ahamease-ai', c);
+  function saveCfg(c) {
+    if (c.sessionKeys) { ss.set({ keys: c.keys || {}, backups: c.backups || {} }); store.set('ahamease-ai', { ...c, keys: {}, backups: {} }); }
+    else { ss.set(null); store.set('ahamease-ai', c); }
+  }
+  const MAX_BACKUPS = 3;
+  function keyList(id, c = cfg()) { return [c.keys[id] || '', ...((c.backups || {})[id] || [])].map(k => String(k || '').trim()).filter((k, i) => i === 0 || k); }
   // one-time fix: an agent/Gemma model picked from the old unfiltered list goes back to a chat model
   (() => {
     const c = store.get('ahamease-ai', null);
@@ -55,8 +66,11 @@
   })();
   function active() {
     const c = cfg(), id = c.provider in PROVIDERS ? c.provider : 'gemini', P = PROVIDERS[id];
-    return { id, P, key: c.keys[id] || '', model: c.models[id] || P.models[0] || '', base: id === 'custom' ? (c.base || '').replace(/\/+$/, '') : P.base };
+    const keys = keyList(id, c), model = c.models[id] || P.models[0] || '';
+    return { id, P, keys, key: firstKey(id, keys, model), model, base: id === 'custom' ? (c.base || '').replace(/\/+$/, '') : P.base };
   }
+  // the first key that is not rejected or out of quota for this model
+  function firstKey(id, keys, model) { const i = keys.findIndex((k, j) => !blockedKey(id, j, model)); return keys[i < 0 ? 0 : i] || ''; }
 
   let masterDefault = '', modules = null, serverInfo = null;
   let history = [], attachments = [];
@@ -79,7 +93,9 @@
   $('ideaChips').onclick = e => { const b = e.target.closest('[data-idea]'); if (b) { $('brainHeroInput').value = b.dataset.idea; autosize($('brainHeroInput')); $('brainHeroInput').focus(); } };
   $('brainComposer').addEventListener('submit', e => {
     e.preventDefault(); if (fixing) return; const t = $('brainHeroInput').value.trim(); if (!t) { $('brainHeroInput').focus(); return; }
-    $('brainHeroInput').value = ''; autosize($('brainHeroInput')); openStudio(); send(t);
+    $('brainHeroInput').value = ''; autosize($('brainHeroInput')); openStudio();
+    if (busy) { $('studioInput').value = t; autosize($('studioInput')); updateComposer(); AHA.notify('The Brain is still working on your last request. Your text is in the chat box: send it to add it to that run.', 6000); return; }
+    send(t);
   });
   addEventListener('keydown', e => {
     if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !$('studio').open && $('modeBrain').getAttribute('aria-selected') === 'true') { e.preventDefault(); setHeroMode('search'); }
@@ -99,15 +115,17 @@
     setTimeout(() => $('studioInput').focus(), 60);
     checkServer();
   }
-  function closeStudio() { if (controller) controller.abort(); $('studio').close(); }
+  function closeStudio() { $('studio').close(); if (busy) AHA.notify('The Brain keeps working. Reopen the chat to see it.', 4000); }
   $('studio').addEventListener('close', () => { document.body.classList.remove('chat-active'); if (location.hash === '#brain') window.history.replaceState(null, '', location.pathname); });
   $('studioClose').onclick = closeStudio;
-  $('studio').addEventListener('cancel', () => { if (controller) controller.abort(); });
-  const newChat = () => { if (controller) controller.abort(); researchCache = null; history = []; pinned = null; attachments = []; showPin(); renderAttachments(); $('thread').innerHTML = ''; renderLanding(); $('studioInput').focus(); };
+  $('studio').addEventListener('cancel', () => { if (busy) setTimeout(() => AHA.notify('The Brain keeps working. Reopen the chat to see it.', 4000), 0); });
+  const newChat = () => { if (current) current.discard = true; current = null; if (controller) controller.abort(); lastFailed = null; clearChat(); researchCache = null; history = []; pinned = null; attachments = []; showPin(); renderAttachments(); $('thread').innerHTML = ''; renderLanding(); $('studioInput').focus(); };
   $('brainNew').onclick = newChat; $('brainHome').onclick = newChat;
+  $('heroResume').onclick = () => openStudio();
 
   function renderLanding() {
     const empty = !$('thread').children.length;
+    if ($('heroResume')) { const n = $('thread').querySelectorAll('.msg').length; $('heroResume').hidden = !n; $('heroResume').textContent = busy ? 'Open the chat: the Brain is still working' : `Open your last chat (${n} ${n === 1 ? 'message' : 'messages'})`; }
     $('chatLanding').hidden = !empty;
     $('suggestions').hidden = !empty;
     if (empty) renderSuggestions();
@@ -133,6 +151,7 @@
 
   $('studioForm').addEventListener('submit', e => {
     e.preventDefault(); const t = $('studioInput').value.trim();
+    if (busy && !t && !attachments.length && !fixing) { stopRun(); return; }
     if (busy && t && !fixing) { if (steer(t)) { $('studioInput').value = ''; autosize($('studioInput')); updateComposer(); } return; }
     if ((!t && !attachments.length) || busy || fixing) return;
     $('studioInput').value = ''; autosize($('studioInput')); updateComposer(); send(t);
@@ -140,9 +159,11 @@
   function updateComposer() {
     const typing = $('studioInput').value.trim().length > 0;
     $('fixWrap').classList.toggle('show', typing);
-    $('studioSend').disabled = !!fixing || (busy ? !typing : (!typing && !attachments.length));
-    $('studioSend').classList.toggle('busy', busy && !typing);
-    $('studioSend').setAttribute('aria-label', busy ? 'Add this to the run in progress' : 'Send message');
+    $('studioSend').disabled = !!fixing || (!busy && !typing && !attachments.length);
+    $('studioSend').classList.toggle('stop', busy && !typing);
+    $('studioSend').classList.remove('busy');
+    $('studioSend').setAttribute('aria-label', busy ? (typing ? 'Add this to the run in progress' : 'Stop and keep the work so far') : 'Send message');
+    $('studioSend').title = busy && !typing ? 'Stop (the work so far is kept, so you can continue later)' : '';
     $('studioInput').placeholder = busy ? 'Add an instruction while the Brain works. It applies from the next step.' : 'Describe the prompt you want to create...';
   }
 
@@ -225,6 +246,7 @@
     $('showLogs').checked = store.get(K.logs, false);
     $('aiQuality').value = store.get('ahamease-quality', 'deep');
     $('aiResearch').value = store.get('ahamease-research', 'auto');
+    $('sessionKeys').checked = Boolean(draft.sessionKeys);
     $('testResult').textContent = ''; $('testResult').className = 'test-result';
     $('settingsModal').showModal(); (draft.keys[draft.provider] ? $('aiModelSelect') : $('aiKey')).focus();
   }
@@ -274,12 +296,18 @@
   function stash() {
     const id = $('aiProvider').dataset.cur; if (!id) return;
     draft.keys[id] = $('aiKey').value.trim(); draft.models[id] = currentModel();
+    draft.backups = draft.backups || {};
+    draft.backups[id] = [...document.querySelectorAll('.backup-key')].map(x => x.value.trim()).filter(Boolean).slice(0, MAX_BACKUPS);
+    draft.sessionKeys = $('sessionKeys').checked;
     if (id === 'custom') draft.base = $('aiBase').value.trim();
   }
   function fillProvider() {
     const id = $('aiProvider').value, P = PROVIDERS[id];
     $('aiProvider').dataset.cur = id; draft.provider = id;
     $('aiKey').value = draft.keys[id] || ''; $('aiKey').type = 'password'; $('keyEye').setAttribute('aria-pressed', 'false');
+    const bk = (draft.backups || {})[id] || [];
+    document.querySelectorAll('.backup-key').forEach((x, i) => { x.value = bk[i] || ''; x.type = 'password'; });
+    $('backupKeys').open = bk.length > 0; updateBackupCount();
     draft.cache = draft.cache || {};
     renderModels(id, draft.cache[id] || P.models, draft.models[id] || P.models[0] || '', draft.cache[id] ? 'saved' : 'default');
     $('baseField').hidden = id !== 'custom'; $('aiBase').value = draft.base || '';
@@ -308,28 +336,41 @@
     store.set('ahamease-research', $('aiResearch').value);
     $('settingsModal').close(); refreshStatus(); AHA.notify(`Saved: ${PROVIDERS[draft.provider].label.split(' (')[0]}${draft.models[draft.provider] ? ', ' + draft.models[draft.provider] : ''}`);
   };
-  $('brainKeyClear').onclick = () => { $('aiKey').value = ''; stash(); updateKeyState(); AHA.notify('Key cleared. Save to apply.'); };
+  $('brainKeyClear').onclick = () => { $('aiKey').value = ''; document.querySelectorAll('.backup-key').forEach(x => { x.value = ''; }); stash(); updateKeyState(); updateBackupCount(); AHA.notify('Keys cleared for this provider. Save to apply.'); };
+  function updateBackupCount() { const n = [...document.querySelectorAll('.backup-key')].filter(x => x.value.trim()).length; $('backupCount').textContent = n ? `(${n} added)` : '(optional)'; }
+  document.querySelectorAll('.backup-key').forEach(x => x.addEventListener('input', () => { updateBackupCount(); updateKeyState(); }));
+  $('backupEye').onclick = () => { const show = $('backupEye').getAttribute('aria-pressed') !== 'true'; document.querySelectorAll('.backup-key').forEach(x => { x.type = show ? 'text' : 'password'; }); $('backupEye').setAttribute('aria-pressed', String(show)); $('backupEye').textContent = show ? 'Hide backup keys' : 'Show backup keys'; };
 
   async function withDraft(fn) {
-    stash(); const saved = store.get('ahamease-ai', null); saveCfg(draft);
-    try { return await fn(); } finally { saved ? saveCfg(saved) : store.del('ahamease-ai'); }
+    stash(); const savedLocal = store.get('ahamease-ai', null), savedSession = ss.get(); saveCfg(draft);
+    try { return await fn(); } finally { savedLocal ? store.set('ahamease-ai', savedLocal) : store.del('ahamease-ai'); ss.set(savedSession); }
   }
   $('loadModels').onclick = () => loadModelList(false);
   $('resetHealth').onclick = () => { store.del(HEALTH_KEY); const id = $('aiProvider').value; renderModels(id, draft.cache?.[id] || PROVIDERS[id].models, currentModel(), 'saved'); AHA.notify('Model status reset. Paused models will be tried again.'); };
   $('testConn').onclick = async () => {
     const btn = $('testConn'); btn.disabled = true; $('testResult').className = 'test-result'; $('testResult').textContent = 'Testing…';
     try {
-      const out = await withDraft(() => stream('Reply with exactly: OK', [{ role: 'user', parts: [{ text: 'Say OK.' }] }], () => {}, { noFallback: true }));
-      $('testResult').className = 'test-result ok'; $('testResult').textContent = `Connected. The model replied: "${out.trim().slice(0, 40)}"`;
+      const lines = await withDraft(async () => {
+        const n = Math.max(1, active().keys.filter(Boolean).length), res = [];
+        for (let i = 0; i < n; i++) {
+          const name = n > 1 ? (i ? `Backup key ${i}` : 'Main key') : 'Key';
+          try { const out = await stream('Reply with exactly: OK', [{ role: 'user', parts: [{ text: 'Say OK.' }] }], () => {}, { noFallback: true, keyIndex: i }); res.push([true, `${name}: works (replied "${out.trim().slice(0, 20)}")`]); }
+          catch (e) { const c = classify(e); res.push([false, `${name}: ${AUTH_ERR(e) ? 'rejected, check the key' : c ? c.reason : cleanError(e.message)}`]); }
+        }
+        return res;
+      });
+      const ok = lines.every(l => l[0]);
+      $('testResult').className = `test-result ${ok ? 'ok' : lines.some(l => l[0]) ? '' : 'bad'}`; $('testResult').textContent = lines.map(l => l[1]).join('  |  ');
     } catch (e) { $('testResult').className = 'test-result bad'; $('testResult').textContent = e.message; }
     finally { btn.disabled = false; controller = null; }
   };
 
   function updateKeyState() {
     const id = $('aiProvider').value || active().id;
-    const own = Boolean($('aiKey').value.trim()) || (id === 'custom' && $('aiBase').value.trim());
+    const nb = [...document.querySelectorAll('.backup-key')].filter(x => x.value.trim()).length;
+    const own = Boolean($('aiKey').value.trim()) || nb > 0 || (id === 'custom' && $('aiBase').value.trim());
     const server = (serverInfo?.providers || []).some(x => x.id === id);
-    $('keyState').textContent = own ? 'Ready: using your key for this provider.' : server ? 'Ready: using the site’s server key for this provider.' : 'Add an API key for this provider to start.';
+    $('keyState').textContent = own ? `Ready: using your key${nb ? ` and ${nb} backup ${nb > 1 ? 'keys' : 'key'}` : ''} for this provider.` : server ? 'Ready: using the site’s server key for this provider.' : 'Add an API key for this provider to start.';
   }
   function refreshStatus() {
     const a = active(), ready = canUse(a);
@@ -343,7 +384,7 @@
     catch { serverInfo = { providers: [] }; }
     // if the user has no key anywhere but the owner configured a provider, start on that one
     const c = cfg();
-    if (!Object.values(c.keys).some(Boolean) && serverInfo.providers?.length && !serverInfo.providers.some(x => x.id === c.provider)) {
+    if (!Object.values(c.keys).some(Boolean) && !Object.values(c.backups || {}).some(l => (l || []).some(Boolean)) && serverInfo.providers?.length && !serverInfo.providers.some(x => x.id === c.provider)) {
       c.provider = serverInfo.providers[0].id; c.models[c.provider] = c.models[c.provider] || serverInfo.providers[0].model; saveCfg(c);
     }
     refreshStatus(); return serverInfo;
@@ -354,6 +395,7 @@
     openSettings();
   }
   checkServer();
+  setTimeout(() => { try { restoreChat(); } catch (e) { console.warn('Saved chat could not be restored', e); } }, 0);
 
   /* ---------- harness: master prompt, modules, retrieval ---------- */
   async function loadMaster() {
@@ -404,7 +446,7 @@
   let techLib = null;
   async function loadTechniques() {
     if (techLib) return techLib;
-    try { techLib = await (await fetch('/data/techniques.json')).json(); } catch { techLib = []; }
+    try { techLib = await (window.AHA && AHA.loadTechniquesOnce ? AHA.loadTechniquesOnce() : fetch('/data/techniques.json').then(r => r.json())); } catch { techLib = []; }
     return techLib;
   }
   const techById = id => (techLib || []).find(t => t.id === id);
@@ -421,9 +463,13 @@
     const lib = (techLib || []).filter(t => t.cat !== 'Anti-pattern');
     const doms = new Set();
     for (const id of guessSkills(text, 4)) for (const d of (SKILL_DOMAINS[id] || [])) doms.add(d);
-    const relevant = lib.filter(t => t.dom.includes('all') || t.dom.some(d => doms.has(d)));
-    return (relevant.length >= 60 ? relevant : lib).slice(0, 320);
+    // rank: domain match first, then words shared with the task; the planner sees the best 140 of the library
+    const words = new Set(tokens(text));
+    const score = t => (t.dom.some(d => doms.has(d)) ? 3 : t.dom.includes('all') ? 1 : 0) + tokens(`${t.name} ${t.use}`).filter(w => words.has(w)).length * 0.6;
+    return lib.map(t => [t, score(t)]).sort((a, b) => b[1] - a[1]).slice(0, PLANNER_TECHNIQUES).map(x => x[0]);
   }
+  const EXPAND_BELOW = 0.45;   // only expand when the result is under 45% of the chosen depth's minimum
+  const PLANNER_TECHNIQUES = 140, PLANNER_LIBRARY = 30, REF_CHARS = 4000, HISTORY_TURNS = 3;
   function techniquesBlock(ids) {
     const chosen = ids.map(techById).filter(Boolean);
     const anti = (techLib || []).filter(t => t.cat === 'Anti-pattern');
@@ -449,6 +495,16 @@
   }
 
   /* ---------- stage 1: router (AI chooses skills + references) ---------- */
+  // the drafter sees the last few turns; only the newest deliverable is sent in full, older ones by title
+  function draftHistory() {
+    const recent = history.slice(-HISTORY_TURNS * 2 - 1);
+    const lastModel = recent.map(h => h.role).lastIndexOf('model');
+    return recent.map((h, i) => {
+      if (h.role !== 'model' || i === lastModel) return h;
+      const t = h.parts[0].text, title = block('TITLE', t);
+      return { role: 'model', parts: [{ text: `[An earlier deliverable${title ? `, "${title}"` : ''}, ${wordCount(extractPrompt(t) || t).toLocaleString()} words, since revised. Not repeated here.]` }] };
+    });
+  }
   function transcript(limit = 6) {
     return history.slice(-limit * 2).map(h => {
       const t = h.parts[0].text;
@@ -458,8 +514,10 @@
     }).join('\n');
   }
   function routerSystem(shortlistText) {
+    const libPool = AHA.prompts.filter(p => p.origin !== 'mine' && p.origin !== 'skill' && p.origin !== 'technique' && p.state !== 'Archived edition');
+    const libPick = [...new Set([...(pinned ? [pinned.id] : []), ...retrieve(shortlistText || '', PLANNER_LIBRARY).map(r => r.p.id)])].map(id => AHA.byId.get(id)).filter(Boolean);
     const skills = (skillIndex || []).filter(s => s.id !== 'core-prompt-architecture').map(s => `${s.id} | ${s.name} | ${s.description}`).join('\n');
-    const cat = AHA.prompts.filter(p => p.origin !== 'mine' && p.origin !== 'skill' && p.origin !== 'technique' && p.state !== 'Archived edition').map(p => `${p.id} | ${p.title} | ${p.category} | ${clip(p.mission, 150).replace(/\n.*$/s, '')}`).join('\n');
+    const cat = (libPick.length >= 8 ? libPick : libPool.slice(0, PLANNER_LIBRARY)).map(p => `${p.id} | ${p.title} | ${p.category} | ${clip(p.mission, 150).replace(/\n.*$/s, '')}`).join('\n');
     return `You are the planning stage of Ahamease Brain, a prompt-engineering system used by expert prompt engineers. Read the conversation and plan how to build the best possible deliverable. You are not writing the deliverable now.
 
 Return ONLY one JSON object, no prose, no code fences:
@@ -480,7 +538,7 @@ ${skills}
 TECHNIQUES (id | name | category | use when | avoid when): the shortlist relevant to this task, from a library of ${(techLib || []).length}
 ${techShortlist(shortlistText || '').map(t => `${t.id} | ${t.name} | ${t.cat} | ${clip1(t.use, 90)} | ${clip1(t.avoid, 80)}`).join('\n')}
 
-LIBRARY (id | title | category | mission)
+LIBRARY (id | title | category | mission): the ${PLANNER_LIBRARY} closest of ${AHA.prompts.filter(p => p.origin !== 'mine' && p.origin !== 'skill' && p.origin !== 'technique').length} library prompts
 ${cat}`;
   }
   function parseJSON(t) {
@@ -508,7 +566,7 @@ ${cat}`;
     plan.techniques = (Array.isArray(plan.techniques) ? plan.techniques : []).slice(0, 6);
     plan.technique_ids = [...new Set((Array.isArray(plan.technique_ids) ? plan.technique_ids : []).filter(id => techById(id) && techById(id).cat !== 'Anti-pattern'))].slice(0, 30);
     if (!plan.technique_ids.length) plan.technique_ids = ['outcome-first', 'success-criteria', 'output-contract', 'context-curation', 'eval-cases'];
-    plan.depth = DEPTHS[plan.depth] ? plan.depth : (plan.kind === 'prompt' ? 'deep' : 'very_deep');
+    plan.depth = DEPTHS[plan.depth] ? plan.depth : (plan.kind === 'prompt' ? 'standard' : 'deep');
     if (plan.kind !== 'prompt' && (plan.depth === 'light' || plan.depth === 'standard')) plan.depth = 'deep';
     plan.depth_why = typeof plan.depth_why === 'string' ? plan.depth_why.slice(0, 300) : '';
     plan.context_needs = (Array.isArray(plan.context_needs) ? plan.context_needs : []).filter(x => typeof x === 'string' && x.trim()).slice(0, 20);
@@ -531,6 +589,29 @@ CONTEXT THE EXECUTING AI WILL NEED: the model that runs this prompt knows nothin
 AMBIGUITIES: what is unclear and would change the result, or 'none'.`;
     const out = await stream(sys, [{ role: 'user', parts: [{ text: clip(context, 8000) }] }], () => {}, { resume: true, prefix });
     return stripMeta(out).trim();
+  }
+
+  // one call instead of two (Fast mode): the understanding sections, then the pinnacle sections
+  async function understandAndEnvision(context, prefix) {
+    const sys = `You are the first stage of Ahamease Brain. First understand the task, then envision the pinnacle outcome. Do not solve it, research it or write the prompt yet.
+
+Format: plain text, each label exactly as written followed by its content on the same line; no markdown bold, headings or bullets before the labels. Under 600 words in total.
+
+REAL GOAL: what the user is ultimately trying to achieve.
+DELIVERABLE: exactly what should be produced.
+WHO USES IT: who runs it, and the end audience of its output.
+TARGET MODEL OR TOOL: stated or most likely.
+DOMAIN: the field(s).
+CONSTRAINTS: explicit, then implied.
+CONTEXT THE EXECUTING AI WILL NEED: every piece of context the model running this prompt needs to do excellent work first try (it knows nothing else): background, audience, purpose, brand or voice, inputs, domain knowledge, definitions, constraints with reasons, examples, edge cases, the quality bar.
+AMBIGUITIES: what is unclear and would change the result, or 'none'.
+NORTH STAR: one sentence describing the best possible outcome.
+QUALITIES THAT MAKE IT EXCEPTIONAL: 4 to 6 concrete bullets.
+WHAT MEDIOCRE LOOKS LIKE: 3 bullets.
+SIGNS WE HIT IT: 3 checkable signs.`;
+    const out = stripMeta(await stream(sys, [{ role: 'user', parts: [{ text: clip(context, 8000) }] }], () => {}, { resume: true, prefix })).trim();
+    const i = out.search(/^[\s>#*_-]*NORTH\s+STAR/im);
+    return i > 0 ? [out.slice(0, i).trim(), out.slice(i).trim()] : [out, out];
   }
 
   /* ---------- stage 0: envision the pinnacle outcome ---------- */
@@ -556,6 +637,7 @@ SIGNS WE HIT IT: 3 checkable signs.`;
   async function research(context, vision, understanding) {
     const a = { ...active() };
     if (blocked(a.id, a.model) && lastUsed && !lastUsed.switchedProvider && lastUsed.used) a.model = lastUsed.used;
+    a.key = firstKey(a.id, a.keys, a.model);
     if (researchMode() === 'off') return { skipped: 'Web research is turned off in Settings.' };
     if (!SEARCH_PROVIDERS[a.id]) return { skipped: `${shortProvider(a.P)} has no built-in web search; the Brain used its technique library and skills only.` };
     const lastModel = [...history].reverse().find(h => h.role === 'model');
@@ -634,7 +716,7 @@ Assumptions: ${(plan.assumptions || []).join('; ') || 'none stated'}`;
   }
   async function refsBlock(plan) {
     const bodies = await Promise.all(plan.references.map(r => AHA.getBody(r.id).then(b => b.elevated).catch(() => '')));
-    return plan.references.map((r, i) => { const p = AHA.byId.get(r.id); return `<reference id="${r.id}" title="${p.title}" borrow="${(r.why || '').replace(/"/g, "'")}">\n${clip(bodies[i], 6000)}\n</reference>`; }).join('\n\n');
+    return plan.references.map((r, i) => { const p = AHA.byId.get(r.id); return `<reference id="${r.id}" title="${p.title}" borrow="${(r.why || '').replace(/"/g, "'")}">\n${clip(bodies[i], REF_CHARS)}\n</reference>`; }).join('\n\n');
   }
   async function draftSystem(plan, skills, refs, research) {
     const master = store.get(K.master, '') || await loadMaster();
@@ -723,7 +805,7 @@ ${skills}`;
   const TIMING_KEY = 'ahamease-timing';
   // rough starting points (seconds) used only until this browser has measured real runs
   const PRIOR = { understand: 8, envision: 10, research: 25, route: 12, draft: 45, critic: 45, fix: 6 };
-  const tkey = op => `${active().id}:${active().model}:${op}`;
+  const tkey = op => `${active().id}:${(lastUsed && lastUsed.used) || active().model}:${op}`;
   function timingSave(op, ms) {
     if (!(ms > 300)) return;
     const t = store.get(TIMING_KEY, {});
@@ -740,16 +822,18 @@ ${skills}`;
   let lastActivity = 0; const activity = () => { lastActivity = Date.now(); };
 
   let run = null; // the Brain run in progress: { el, start, stage, stageStart, took: {}, order: [], timer }
-  function runStart(el, order) {
-    run = { el, start: Date.now(), stage: null, stageStart: 0, took: {}, order, timer: 0 };
+  function runStart(el, order, kept = []) {
+    run = { el, start: Date.now(), stage: null, stageStart: 0, took: {}, order, timer: 0, kept, merged: {} };
     el.querySelector('.message-bubble').insertAdjacentHTML('beforeend', '<div class="run-timer" aria-hidden="true"></div>');
     run.timer = setInterval(runPaint, 1000);
   }
   function runStage(id) {
     if (!run || run.stage === id) return;
+    saveChatSoon();
     const now = Date.now();
     if (run.stage) { run.took[run.stage] = now - run.stageStart; timingSave(run.stage, run.took[run.stage]); }
     run.stage = id; run.stageStart = now; activity();
+    const label = (STAGES.find(x => x[0] === id) || [])[1]; if (label) say(`${label}.`);
   }
   function runEnd(ok) {
     if (!run) return;
@@ -779,7 +863,7 @@ ${skills}`;
     const web = researchMode() !== 'off' && SEARCH_PROVIDERS[active_id()];
     const list = STAGES.filter(s => (deep || s[0] !== 'critic') && (web || s[0] !== 'research'));
     runStage(active);
-    const t = id => run && run.took[id] ? clock(run.took[id]) : id === active && run ? clock(Date.now() - run.stageStart) : done.includes(id) ? 'kept' : '';
+    const t = id => run && run.took[id] ? clock(run.took[id]) : id === active && run ? clock(Date.now() - run.stageStart) : run && run.merged[id] ? 'combined' : run && run.kept.includes(id) ? 'kept' : '';
     setTimeout(runPaint, 0);
     return `<ol class="stages">${list.map(([id, label]) => `<li class="${done.includes(id) ? 'done' : id === active ? 'active' : ''}"><span class="stage-dot" aria-hidden="true"></span><span class="stage-name">${label}</span><span class="stage-time">${t(id)}</span></li>`).join('')}</ol>${extra}`;
   }
@@ -817,6 +901,36 @@ ${skills}`;
     const dp = plan.depth ? `<span class="pchip depth" title="${esc(plan.depth_why || '')}">Depth: ${esc(depthText(plan))}</span>` : '';
     return `<div class="plan-chips">${dp}${rs}${sk.map(n => `<span class="pchip skill">${esc(n)}</span>`).join('')}${tq.map(n => `<span class="pchip tech">${esc(n)}</span>`).join('')}${plan.references.map(r => `<a class="pchip ref" href="#p=${r.id}" data-ref="${r.id}" title="${esc(r.why || '')}">${esc(AHA.byId.get(r.id).title)}</a>`).join('')}</div>`;
   }
+  /* ---------- the chat survives refreshes: thread, history, saved progress (in this browser only) ---------- */
+  const CHAT_KEY = 'ahamease-chat', CHAT_MAX_MSGS = 40, CHAT_MAX_CHARS = 2500000;
+  let saveTimer = 0;
+  function saveChatSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(saveChat, 400); }
+  function saveChat() {
+    try {
+      const th = $('thread').cloneNode(true);
+      th.querySelectorAll('.msg.streaming').forEach(x => x.remove());
+      let msgs = [...th.children]; if (msgs.length > CHAT_MAX_MSGS) msgs.slice(0, msgs.length - CHAT_MAX_MSGS).forEach(x => x.remove());
+      const data = { v: 1, at: Date.now(), history: history.slice(-24), thread: th.innerHTML, lastFailed: lastFailed || null, pending: current && !current.discard ? current : null };
+      let json = JSON.stringify(data);
+      if (json.length > CHAT_MAX_CHARS) { data.history = data.history.slice(-8); data.thread = [...th.children].slice(-12).map(x => x.outerHTML).join(''); json = JSON.stringify(data); }
+      if (!$('thread').children.length && !data.pending) { store.del(CHAT_KEY); return; }
+      localStorage.setItem(CHAT_KEY, json);
+    } catch { /* storage full or unavailable: the chat still works, it just will not survive a refresh */ }
+  }
+  function clearChat() { clearTimeout(saveTimer); store.del(CHAT_KEY); }
+  function restoreChat() {
+    const d = store.get(CHAT_KEY, null); if (!d || d.v !== 1) return;
+    history = Array.isArray(d.history) ? d.history : [];
+    $('thread').innerHTML = d.thread || '';
+    $('thread').querySelectorAll('.err-actions').forEach(x => x.closest('.msg').remove());   // old buttons; re-added below if still useful
+    const cp = d.pending || d.lastFailed;
+    if (cp && cp.done) {
+      lastFailed = cp;
+      const kept = keptSummary(cp);
+      bubble('assistant', `<p>${d.pending ? 'This run stopped because the page was closed or refreshed.' : 'The last run did not finish.'}</p>${kept ? `<p class="note kept-note">${esc(kept)}</p>` : ''}<div class="err-actions"><button class="primary small-primary" type="button" data-retry>${kept ? 'Continue' : 'Retry'}</button><button class="ghost small" type="button" data-change-model>Change model</button></div>`, 'error');
+    }
+    renderLanding();
+  }
   let lastFailed = null;   // checkpoint of a failed run: everything finished so far, so Retry continues instead of restarting
   let current = null;      // checkpoint of the run in progress (notes the user adds mid-run go here)
   const STAGE_IDS = ['understand', 'envision', 'research', 'route', 'draft', 'critic'];
@@ -830,6 +944,7 @@ ${skills}`;
     if (busy) return;
     if (!window.AHA) { document.addEventListener('aha:ready', () => send(text, retryFiles, resumeCp), { once: true }); return; }
     let cp = resumeCp;
+    if (cp) { cp.stopped = false; cp.discard = false; }
     if (!cp) {
       const files = retryFiles || attachments.splice(0); renderAttachments();
       if (!retryFiles) {
@@ -848,18 +963,22 @@ ${skills}`;
     const fullUser = () => userText + notesText();
     const webOn = researchMode() !== 'off' && Boolean(SEARCH_PROVIDERS[active().id]);
     const el = bubble('assistant', '', 'streaming');
-    runStart(el, STAGE_IDS.filter(id => (deep || id !== 'critic') && (webOn || id !== 'research')));
+    runStart(el, STAGE_IDS.filter(id => (deep || id !== 'critic') && (webOn || id !== 'research')), Object.keys(cp.done));
     const body = () => el.querySelector('.msg-body');
     const doneIds = () => STAGE_IDS.filter(id => id in d);
     const head = () => (d.understand ? goalHtml(d.understand) : '') + (d.envision ? visionHtml(d.envision) : '');
-    const paint = (active, extra = '') => { body().innerHTML = stagesHtml(active, doneIds(), deep || active === 'critic', extra); scrollThread(); };
+    const paint = (active, extra = '') => { if (cp.stopped || cp.discard) throw Object.assign(new Error('Stopped'), { name: 'AbortError' }); body().innerHTML = stagesHtml(active, doneIds(), deep || active === 'critic', extra); scrollThread(); };
     if (doneIds().length || Object.values(cp.partial).some(Boolean)) AHA.notify('Continuing from the work already done.', 4000);
     lastUsed = null;
     let pushed = false;
     const syncHistory = () => { if (pushed) history[history.length - 1] = { role: 'user', parts: [{ text: fullUser() }] }; };
     try {
-      await Promise.all([loadModules(), loadMaster(), loadSkills(), loadTechniques()]);
+      await Promise.all([loadModules(), loadMaster(), loadSkills(), loadTechniques(), Promise.race([AHA.loadFullText ? AHA.loadFullText() : null, new Promise(r => setTimeout(r, 4000))])]);
       const context = () => [transcript(), 'USER: ' + fullUser()].filter(Boolean).join('\n');
+      if (!('understand' in d) && !deep) {
+        cp.stage = 'understand'; paint('understand');
+        [d.understand, d.envision] = await understandAndEnvision(context(), cp.partial.understand); delete cp.partial.understand; run.merged.envision = true;
+      }
       if (!('understand' in d)) { cp.stage = 'understand'; paint('understand'); d.understand = await understand(context(), cp.partial.understand); delete cp.partial.understand; }
       if (!('envision' in d)) { cp.stage = 'envision'; paint('envision', head()); d.envision = await envision(context(), d.understand, cp.partial.envision); delete cp.partial.envision; }
       if (!('research' in d)) { cp.stage = 'research'; paint(webOn ? 'research' : 'route', head()); d.research = await research(context(), d.envision, d.understand); }
@@ -882,7 +1001,7 @@ ${skills}`;
       if (!('draft' in d)) {
         cp.stage = 'draft'; syncHistory(); cp.notesSeen = cp.notes.length; paint('draft', planChips(plan));
         const dsys = await draftSystem(plan, skills, refs, found);
-        d.draft = await stream(dsys, history, deep ? () => {} : t => renderStreaming(el, t, plan), { resume: true, prefix: cp.partial.draft });
+        d.draft = await stream(dsys, draftHistory(), deep ? () => {} : t => renderStreaming(el, t, plan), { resume: true, prefix: cp.partial.draft });
         delete cp.partial.draft;
       }
       let final = d.draft, changes = [];
@@ -905,7 +1024,7 @@ ${skills}`;
       }
       if (!run.order.includes('critic')) run.order.push('critic');
       const minWords = (DEPTHS[plan.depth] || DEPTHS.deep).min;
-      if (extractPrompt(final) && wordCount(extractPrompt(final)) < minWords * 0.6) {
+      if (extractPrompt(final) && wordCount(extractPrompt(final)) < minWords * EXPAND_BELOW) {
         cp.stage = 'critic'; paint('critic', planChips(plan) + `<p class="note">The prompt came out at ${wordCount(extractPrompt(final))} words, short of the ${depthText(plan)} this task needs. Adding the missing context.</p>`);
         const emsg = `USER REQUEST AND CONVERSATION:\n${transcript()}\n\nBUILD PLAN:\n${planText(plan)}\n\nThe draft below is ${wordCount(extractPrompt(final))} words, well below the depth target. Expand it with the context the executing model needs (see CONTEXT THE EXECUTING MODEL NEEDS): substance only, no padding.\n\nDRAFT:\n<<<DRAFT\n${extractPrompt(final)}\nDRAFT>>>`;
         try {
@@ -918,30 +1037,44 @@ ${skills}`;
         const fresh = cp.notes.slice(cp.notesSeen); cp.notesSeen = cp.notes.length; syncHistory();
         cp.stage = 'critic'; paint('critic', planChips(plan) + `<p class="note">Applying what you added: ${esc(fresh.join(' / '))}</p>`);
         const amsg = `USER REQUEST AND CONVERSATION:\n${transcript()}\n\nBUILD PLAN:\n${planText(plan)}\n\nWhile you were working, the user added these instructions. Revise the deliverable so it fully applies them (they win over earlier instructions where they conflict). Keep everything else that works.\n${fresh.map((n, i) => `${i + 1}. ${n}`).join('\n')}\n\nCURRENT DELIVERABLE:\n<<<DRAFT\n${extractPrompt(final)}\nDRAFT>>>`;
-        const revised = await stream(criticSystem(plan, skills, found), [{ role: 'user', parts: [{ text: amsg }] }], t => renderStreaming(el, t, plan), { resume: true });
-        if (extractPrompt(revised)) { final = revised; changes = [...changes, ...bullets(block('CHANGES', revised))].slice(0, 8); }
+        try {
+          const revised = await stream(criticSystem(plan, skills, found), [{ role: 'user', parts: [{ text: amsg }] }], t => renderStreaming(el, t, plan), { resume: true });
+          if (extractPrompt(revised)) { final = revised; changes = [...changes, ...bullets(block('CHANGES', revised))].slice(0, 8); }
+        } catch (e) {
+          if (e.name === 'AbortError') throw e;
+          changes = [...changes, `Could not apply what you added (${cleanError(e.message)}). Send it again as a new message: ${fresh.join(' / ')}`].slice(0, 9);
+        }
       }
       syncHistory();
       history.push({ role: 'model', parts: [{ text: final }] });
       runEnd(true);
       renderFinal(el, final, plan, changes);
+      say(`Prompt ready${block('TITLE', final) ? `: ${block('TITLE', final)}` : ''}.`);
       if (!switchSeen.size && lastUsed && (lastUsed.used !== lastUsed.requested || lastUsed.switchedProvider)) body().insertAdjacentHTML('beforeend', `<p class="note fallback-note">${esc(lastUsed.requested)} was unavailable, so this answer used <b>${esc(lastUsed.used)}</b>${lastUsed.switchedProvider ? ` on ${esc(lastUsed.provider)}` : ''}. The Brain keeps skipping unavailable models until they reset.</p>`);
-    } catch (err) {
+    } catch (e0) {
+      let err = e0;
       if (pushed) history.pop();
       if (err.partial && cp.stage) cp.partial[cp.stage] = err.partial;   // keep what the failed model wrote
-      if (err.name === 'AbortError') el.remove();
+      if (err.name === 'AbortError' && !cp.stopped) el.remove();
       else {
-        lastFailed = cp;
+        say(cp.stopped ? 'Stopped. The work so far is kept.' : 'The run did not finish. The work so far is kept.');
+        lastFailed = cp; if (cp.stopped) err = Object.assign(new Error('Stopped.'), { friendly: true });
         el.classList.remove('streaming'); el.classList.add('error');
         const kept = keptSummary(cp);
         body().innerHTML = `<p>${esc(err.friendly ? err.message : cleanError(err.message || 'Something went wrong.'))}</p>${kept ? `<p class="note kept-note">${esc(kept)}</p>` : ''}
-          <div class="err-actions"><button class="primary small-primary" type="button" data-retry>${kept ? 'Continue' : 'Retry'}</button><button class="ghost small" type="button" data-change-model>Change model</button>${err.friendly || /key|403|quota/i.test(err.message) ? '<button class="ghost small" type="button" data-open-settings>Open settings</button>' : ''}</div>`;
+          <div class="err-actions"><button class="primary small-primary" type="button" data-retry>${kept ? 'Continue' : 'Retry'}</button><button class="ghost small" type="button" data-change-model>Change model</button>${!cp.stopped && (err.friendly || /key|403|quota/i.test(err.message)) ? '<button class="ghost small" type="button" data-open-settings>Open settings</button>' : ''}</div>`;
       }
-    } finally { runEnd(false); current = null; busy = false; setThinking(false); controller = null; updateComposer(); updatePick(); }
+    } finally {
+      runEnd(false); current = null; busy = false; setThinking(false); controller = null; updateComposer(); updatePick(); renderLanding(); saveChat();
+      if (queued) { const q = queued; queued = null; send(q, []); }
+    }
   }
+  let queued = null;   // a message sent while a discarded run was still stopping
+  function say(msg) { const el = $('brainStatus'); if (!el) return; el.textContent = ''; setTimeout(() => { el.textContent = msg; }, 30); }
+  function stopRun() { if (!current) return; current.stopped = true; if (controller) controller.abort(); AHA.notify('Stopping. The work so far is kept.', 2500); }
   // the user typed while the Brain was working: add it to the run instead of waiting
   function steer(t) {
-    if (!current) return false;
+    if (!current || current.discard) { queued = t; bubble('user', `<p>${esc(t).replace(/\n/g, '<br>')}</p>`); AHA.notify('Sending as soon as the last run has stopped.', 3000); return true; }
     current.notes.push(t);
     const thinking = [...document.querySelectorAll('#thread .msg.streaming')].pop();
     const el = document.createElement('div');
@@ -949,7 +1082,7 @@ ${skills}`;
     el.innerHTML = `<div class="message-bubble is-user"><div class="msg-body"><p>${esc(t).replace(/\n/g, '<br>')}</p></div></div><p class="steer-label">Added while the Brain was working. It will apply this from the next step.</p>`;
     if (thinking) thinking.before(el); else $('thread').append(el);
     AHA.notify('Got it. The Brain will apply this from the next step.', 3500);
-    scrollThread(); return true;
+    scrollThread(); saveChatSoon(); return true;
   }
   function cleanError(m) {
     // turn long provider dumps into one readable sentence
@@ -961,11 +1094,28 @@ ${skills}`;
 
   /* ---------- auto-fallback to the next best model ---------- */
   /* model health: remembered per browser so the Brain stops calling models the key cannot use */
-  const HEALTH_KEY = 'ahamease-model-health';
+  var HEALTH_KEY = 'ahamease-model-health';   // var: active() can run before this line during start-up
   function healthAll() { const h = store.get(HEALTH_KEY, {}); const now = Date.now(); let changed = false; for (const k in h) if (!(h[k].until > now)) { delete h[k]; changed = true; } if (changed) store.set(HEALTH_KEY, h); return h; }
-  function healthOf(pid, m) { return healthAll()[`${pid}:${m}`] || null; }
-  function blocked(pid, m) { const h = healthOf(pid, m); return Boolean(h && h.until > Date.now()); }
-  function mark(pid, m, reason, ms) { const h = healthAll(); h[`${pid}:${m}`] = { reason, until: Date.now() + ms }; store.set(HEALTH_KEY, h); }
+  // entries: "pid:model" = the model is down for everyone (busy, removed); "pid@kN" = key N was rejected;
+  // "pid@kN:model" = key N is out of quota or rate limited for that model (other keys may still work)
+  function hLive(h, k) { const x = h[k]; return x && x.until > Date.now() ? x : null; }
+  function keyHealth(pid, i, m, h = healthAll()) { return hLive(h, `${pid}:${m}`) || hLive(h, `${pid}@k${i}`) || hLive(h, `${pid}@k${i}:${m}`); }
+  function blockedKey(pid, i, m) { return Boolean(keyHealth(pid, i, m)); }
+  const keyCount = pid => Math.max(1, keyList(pid).length);
+  // a model is paused only when it is unusable on every key; report the entry that frees up first
+  function healthOf(pid, m) {
+    const h = healthAll(), out = [];
+    for (let i = 0; i < keyCount(pid); i++) { const x = keyHealth(pid, i, m, h); if (!x) return null; out.push(x); }
+    return out.sort((a, b) => a.until - b.until)[0] || null;
+  }
+  function blocked(pid, m) { return Boolean(healthOf(pid, m)); }
+  function mark(pid, m, reason, ms, scope = 'model', i = 0) {
+    const h = healthAll(), k = scope === 'model' ? `${pid}:${m}` : scope === 'key' ? `${pid}@k${i}` : `${pid}@k${i}:${m}`;
+    h[k] = { reason, until: Date.now() + ms }; store.set(HEALTH_KEY, h);
+  }
+  function unpause(pid, m) { const h = healthAll(); for (const k of Object.keys(h)) if (k === `${pid}:${m}` || (k.startsWith(`${pid}@k`) && (k.endsWith(`:${m}`) || !k.includes(':')))) delete h[k]; store.set(HEALTH_KEY, h); }
+  const AUTH_ERR = e => [401, 403].includes(e.status) || /api key not valid|invalid.{0,20}key|incorrect api key|unauthori[sz]ed|permission denied|api_key_invalid|authentication/i.test(String(e.message || ''));
+  const keyName = (a, i) => a.keys && a.keys.length > 1 ? (i === 0 ? 'your main key' : `backup key ${i}`) : 'your key';
   function parseRetry(msg) {
     const m = String(msg).match(/retry in\s+(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:([\d.]+)s)?/i);
     if (!m || (!m[1] && !m[2] && !m[3])) return 0;
@@ -1026,9 +1176,9 @@ ${skills}`;
     const c = cfg(), out = [];
     for (const id of Object.keys(PROVIDERS)) {
       if (id === currentId) continue;
-      const P = PROVIDERS[id], key = c.keys[id] || '', server = (serverInfo?.providers || []).find(x => x.id === id);
+      const P = PROVIDERS[id], keys = keyList(id, c), key = keys.find(Boolean) || '', server = (serverInfo?.providers || []).find(x => x.id === id);
       const base = id === 'custom' ? (c.base || '').replace(/\/+$/, '') : P.base;
-      if (key || (id === 'custom' && base) || server) out.push({ id, P, key, base, model: c.models[id] || server?.model || P.models[0] || '' });
+      if (key || (id === 'custom' && base) || server) out.push({ id, P, keys, key, base, model: c.models[id] || server?.model || P.models[0] || '' });
     }
     return out;
   }
@@ -1041,7 +1191,8 @@ ${skills}`;
     if (run) {
       const bubbleEl = run.el.querySelector('.message-bubble');
       let box = bubbleEl.querySelector('.switch-notes');
-      if (!box) { box = document.createElement('ul'); box.className = 'switch-notes'; box.setAttribute('role', 'status'); bubbleEl.insertBefore(box, bubbleEl.querySelector('.run-timer')); }
+      say(msg);
+      if (!box) { box = document.createElement('ul'); box.className = 'switch-notes'; bubbleEl.insertBefore(box, bubbleEl.querySelector('.run-timer')); }
       box.insertAdjacentHTML('beforeend', `<li><b>${esc(from)}</b> ${esc(why)}. Now using <b>${esc(to)}</b>.</li>`);
     }
   }
@@ -1054,7 +1205,7 @@ ${skills}`;
     let prefix = opts.prefix || '';
     const carry = () => prefix.length >= 200 ? prefix : '';
     const msgsFor = () => carry() ? [...messages, { role: 'assistant', content: carry() }, { role: 'user', content: CONTINUE_MSG }] : messages;
-    if (opts.noFallback) { const t = await once(first, system, messages, onText); lastUsed = { requested: first.model, used: first.model, provider: first.P.label.split(' (')[0] }; return t; }
+    if (opts.noFallback) { const t = await once(opts.keyIndex != null ? { ...first, key: first.keys[opts.keyIndex] || '' } : first, system, messages, onText); lastUsed = { requested: first.model, used: first.model, provider: first.P.label.split(' (')[0] }; return t; }
     const failures = [];
     const providers = [first, ...otherProviders(first.id)];
     for (let pi = 0; pi < providers.length; pi++) {
@@ -1067,25 +1218,46 @@ ${skills}`;
       if (pi === 0 && first.model && healthy.length && healthy[0] !== first.model && blocked(first.id, first.model)) announceSwitch(first.model, healthy[0], whyPaused(healthOf(first.id, first.model)));
       if (pi > 0 && healthy.length) announceSwitch(`${providers[pi - 1].P.label.split(' (')[0]}`, `${a.P.label.split(' (')[0]} (${healthy[0]})`, 'has no working models right now');
       let prev = null;
-      for (let mi = 0; mi < healthy.length && mi < 8; mi++) {
+      const keys = a.keys && a.keys.length ? a.keys : [a.key || ''];
+      let keyDead = false;
+      for (let mi = 0; mi < healthy.length && mi < 8 && !keyDead; mi++) {
         const model = healthy[mi];
         if (blocked(a.id, model)) { if (mi === healthy.length - 1) await expand(); continue; }
         if (prev) announceSwitch(prev.model, model, prev.why + (carry() ? ` after writing ${wordCount(carry()).toLocaleString()} words; continuing from where it stopped` : ''));
-        const pre = carry(); let got = '';
-        try {
-          const text = await once({ ...a, model }, system, msgsFor(), t => { got = t; onText(pre + t); });
-          lastUsed = { requested: first.model, used: model, provider: a.P.label.split(' (')[0], switchedProvider: a.id !== first.id };
-          return pre + text;
-        } catch (e) {
-          if (opts.resume && got) prefix = pre + got;   // keep what this model managed to write
-          if (e.name === 'AbortError') { e.partial = prefix; throw e; }
-          const c = classify(e);
-          if (!c && !retryable(e)) { if (pi === 0 && model === first.model) { e.partial = prefix; throw e; } failures.push({ provider: a, model, e }); break; }
-          if (c) mark(a.id, model, c.reason, c.ms);
-          failures.push({ provider: a, model, e, c });
-          await expand();
-          prev = { model, why: c ? (c.kind === 'plan' ? 'is not included in your plan' : c.kind === 'quota' ? 'has used up its quota' : c.kind === 'missing' ? 'is not available on this key' : 'is busy right now') : 'failed' };
+        let lastKey = null, modelDown = false;
+        for (let ki = 0; ki < keys.length && !modelDown; ki++) {
+          if (blockedKey(a.id, ki, model)) continue;
+          if (lastKey) announceSwitch(`${lastKey.name} (${model})`, keyName(a, ki), lastKey.why + (carry() ? ` after writing ${wordCount(carry()).toLocaleString()} words; continuing from where it stopped` : ''));
+          const pre = carry(); let got = '';
+          try {
+            const text = await once({ ...a, model, key: keys[ki] }, system, msgsFor(), t => { got = t; onText(pre + t); });
+            lastUsed = { requested: first.model, used: model, provider: a.P.label.split(' (')[0], switchedProvider: a.id !== first.id, keyIndex: ki };
+            return pre + text;
+          } catch (e) {
+            if (opts.resume && got) prefix = pre + got;   // keep what this model managed to write
+            if (e.name === 'AbortError') { e.partial = prefix; throw e; }
+            const c = classify(e);
+            if (AUTH_ERR(e)) {
+              // a rejected key: with backups, park it and try the next key; with one key, stop as before
+              if (keys.length > 1) { mark(a.id, model, 'key rejected', 24 * 3600e3, 'key', ki); failures.push({ provider: a, model, e, c: { kind: 'auth' } }); lastKey = { name: keyName(a, ki), why: 'was rejected by the provider' }; continue; }
+              if (pi === 0 && model === first.model) { e.partial = prefix; throw e; }
+              failures.push({ provider: a, model, e }); keyDead = true; break;
+            }
+            if (!c && !retryable(e)) { if (pi === 0 && model === first.model && ki === 0) { e.partial = prefix; throw e; } failures.push({ provider: a, model, e }); keyDead = true; break; }
+            failures.push({ provider: a, model, e, c });
+            if (c && ['quota', 'rate', 'plan'].includes(c.kind)) {
+              // quota belongs to the key: park this key for this model and try the next key on the same model
+              mark(a.id, model, c.reason, c.ms, 'keymodel', ki);
+              lastKey = { name: keyName(a, ki), why: c.kind === 'plan' ? 'does not include this model' : c.kind === 'rate' ? 'is rate limited' : 'has used up its quota' };
+              continue;
+            }
+            if (c) mark(a.id, model, c.reason, c.ms);   // busy or removed: another key will not help
+            modelDown = true;
+            prev = { model, why: c ? (c.kind === 'missing' ? 'is not available on this key' : 'is busy right now') : 'failed' };
+          }
         }
+        if (!modelDown && lastKey) prev = { model, why: keys.length > 1 ? `is out of quota on all ${keys.length} of your keys` : lastKey.why.replace('does not include', 'is not included in your plan for').replace(' this model', '') };
+        await expand();
       }
     }
     const fail = summarize(failures, first); fail.partial = prefix; throw fail;
@@ -1095,16 +1267,17 @@ ${skills}`;
     const quota = failures.filter(f => f.c && ['plan', 'quota', 'rate'].includes(f.c.kind));
     if (!failures.length) {
       const h = healthAll(), soon = Object.values(h).filter(x => x.until > Date.now()).sort((x, y) => x.until - y.until)[0];
-      return Object.assign(new Error(`Every model on your ${first.P.label.split(' (')[0]} key is paused after recent quota or availability errors${soon ? `; the first one frees up in about ${fmtWait(soon.until - Date.now())}` : ''}. Add another provider's key in Settings to keep going now, or clear the pause list there.`), { friendly: true });
+      return Object.assign(new Error(`Every model on your ${first.P.label.split(' (')[0]} ${(first.keys || []).length > 1 ? 'keys' : 'key'} is paused after recent quota or availability errors${soon ? `; the first one frees up in about ${fmtWait(soon.until - Date.now())}` : ''}. Add another provider's key in Settings to keep going now, or clear the pause list there.`), { friendly: true });
     }
     if (quota.length) {
       const plan = [...new Set(quota.filter(f => f.c.kind === 'plan').map(f => f.model))];
       const daily = quota.filter(f => f.c.kind !== 'plan');
       const waits = daily.map(f => f.c.retryMs || f.c.ms).filter(Boolean).sort((x, y) => x - y);
       const parts = [];
-      if (plan.length) parts.push(`${plan.slice(0, 4).join(', ')} ${plan.length > 1 ? 'are' : 'is'} not included in this key's free tier`);
+      if (plan.length) parts.push(`${plan.slice(0, 4).join(', ')} ${plan.length > 1 ? 'are' : 'is'} not included in your free tier`);
       if (daily.length) parts.push(`${[...new Set(daily.map(f => f.model))].slice(0, 4).join(', ')} ${daily.length > 1 ? 'have' : 'has'} used up the free quota${waits[0] ? ` (earliest reset in about ${fmtWait(waits[0])})` : ''}`);
-      return Object.assign(new Error(`No model on this key can answer right now: ${parts.join('; ')}. To keep going now, add a key from another provider in Settings (OpenRouter and Groq offer free models), or enable billing on your Google AI Studio key.`), { friendly: true });
+      const nk = (first.keys || []).length;
+      return Object.assign(new Error(`No model on ${nk > 1 ? `any of your ${nk} keys` : 'this key'} can answer right now: ${parts.join('; ')}. To keep going now, add a key from another provider in Settings (OpenRouter and Groq offer free models), or enable billing on your Google AI Studio key.`), { friendly: true });
     }
     const last = failures[failures.length - 1].e;
     return last;
@@ -1432,7 +1605,7 @@ ${skills}`;
     if (e.target.closest('[data-mm-settings]')) { closeModelMenu(); openSettings(); return; }
     const it = e.target.closest('[data-mm-p]'); if (!it) return;
     const c = cfg(); c.provider = it.dataset.mmP; c.models[c.provider] = it.dataset.mmM; saveCfg(c);
-    const h = healthAll(); delete h[`${c.provider}:${it.dataset.mmM}`]; store.set(HEALTH_KEY, h);   // explicit choice: try it again
+    unpause(c.provider, it.dataset.mmM);   // explicit choice: try it again on every key
     closeModelMenu(); refreshStatus(); updatePick();
     AHA.notify(`Switched to ${it.dataset.mmM}`);
     if (lastFailed && !busy) {

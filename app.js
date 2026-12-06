@@ -82,7 +82,7 @@
       });
     } catch { /* skills optional */ }
     try {
-      const techs = await (await fetch('/data/techniques.json')).json();
+      const techs = await loadTechniquesOnce();
       for (const t of techs) {
         const text = `# ${t.name}\n\nCategory: ${t.cat}\n\n## What it is\n${t.what}\n\n## Use it when\n${t.use}\n\n## Avoid it when\n${t.avoid}\n\n## How to apply\n${t.how}\n\n## Evidence\n${t.ev}\n\n## Most useful for\n${t.dom.join(', ')}\n`;
         prompts.push({
@@ -105,8 +105,19 @@
     $('heroSub').innerHTML = `<b>${lib.length} prompts</b> across ${fams} families. Each one has your original and an Elevated edition; structure scores rise from an average of <b>${avgO}</b> to <b>${avgE}</b>.`;
     buildFilters(); render(); openFromHash();
     document.dispatchEvent(new CustomEvent('aha:ready'));
-    // full-text search index loads after first paint
-    fetch('/data/search.json').then(r => r.ok ? r.json() : null).then(d => { if (d) { fullText = d; if ($('search').value.trim()) render(); } }).catch(() => {});
+    // the full-text index (1.8 MB) loads only when someone searches or uses the Brain
+    $('search').addEventListener('focus', loadFullText, { once: true });
+    $('search').addEventListener('input', loadFullText, { once: true });
+  }
+  let fullTextP = null, techP = null;
+  function loadFullText() {
+    if (!fullTextP) fullTextP = fetch('/data/search.json').then(r => r.ok ? r.json() : null).then(d => { if (d) { fullText = d; if ($('search').value.trim()) render(); } return fullText; }).catch(() => { fullTextP = null; return fullText; });
+    return fullTextP;
+  }
+  // one shared download of the technique library for the library list and the Brain
+  function loadTechniquesOnce() {
+    if (!techP) techP = fetch('/data/techniques.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(e => { techP = null; throw e; });
+    return techP;
   }
   const avg = a => a.reduce((s, x) => s + x, 0) / a.length;
 
@@ -292,7 +303,7 @@
 
   function fillView(p) {
     if (!p.inputs.length) return `<div class="fill"><p class="fill-intro">This prompt has no fill-in fields. Copy the Elevated edition and add your task or material after it in the chat.</p></div>`;
-    return `<form class="fill" id="fillForm" onsubmit="return false">
+    return `<form class="fill" id="fillForm">
       <p class="fill-intro">Fill in what you have. Anything left blank stays as a placeholder, and the prompt will ask for it or proceed with a labelled assumption.</p>
       ${p.inputs.map((x, i) => `<label>${esc(x.label.charAt(0).toUpperCase() + x.label.slice(1))}<textarea data-i="${i}" placeholder="${esc(x.token)}">${esc(fillValues[i] || '')}</textarea></label>`).join('')}
       <div class="fill-actions"><button class="ghost small" type="button" id="fillClear">Clear fields</button></div>
@@ -300,6 +311,7 @@
   }
   function bindFill() {
     const f = $('fillForm'); if (!f) return;
+    f.addEventListener('submit', e => e.preventDefault());
     f.addEventListener('input', e => { if (e.target.dataset.i !== undefined) fillValues[e.target.dataset.i] = e.target.value; });
     $('fillClear').onclick = () => { fillValues = {}; renderPanel(); };
   }
@@ -463,7 +475,11 @@
   }
   function updateLocal(id, patch) {
     const all = store.get('ahamease-my-prompts', []).map(x => x.id === id ? { ...x, ...patch } : x); store.set('ahamease-my-prompts', all);
-    const p = byId.get(id); if (p) Object.assign(p, patch);
+    const p = byId.get(id); if (!p) return;
+    Object.assign(p, patch);
+    if (patch.text != null) { bodies.set(id, { body: patch.text, elevated: patch.text }); p.words = p.ewords = patch.text.split(/\s+/).length; }
+    if (patch.title || patch.mission || patch.category) p.meta = [p.title, p.family, p.category, p.desc, p.mission, ...(p.tags || [])].join(' ').toLowerCase();
+    if (patch.text != null || patch.title) render();
   }
   function removeLocal(id) {
     const gone = byId.get(id); if (gone) document.dispatchEvent(new CustomEvent('aha:deleted', { detail: gone }));
@@ -475,7 +491,7 @@
 
   window.AHA = {
     get prompts() { return prompts; }, byId, getBody, openPrompt, notify, copyText, download, fileName,
-    get fullText() { return fullText; }, scoreText, placeholdersOf, addLocal, updateLocal, highlight, esc, store
+    get fullText() { return fullText; }, loadFullText, loadTechniquesOnce, scoreText, placeholdersOf, addLocal, updateLocal, highlight, esc, store
   };
 
   setTimeout(() => document.body.classList.remove('intro'), 2200);

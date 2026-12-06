@@ -93,3 +93,11 @@ python3 -I tools/split.py build/prompts.json data
 Static site, deployed on Vercel from the `main` branch. No environment variables or API keys are needed.
 
 The previous Ahamease prompt builder (React + Gemini) is preserved in this repository's git history.
+
+## Keys, saved chats and testing
+
+- **Backup keys:** Settings takes up to 3 backup keys per provider. When a key is rejected or runs out of quota, the Brain tries the next key on the same model before it switches models, and says so in the answer. Keys from the same project usually share one quota. "Forget my keys when I close this tab" keeps keys in session storage only.
+- **Saved chats:** the conversation, history and any unfinished run are saved in this browser, so a refresh or closed tab loses nothing. Closing the chat window no longer stops a run; the send button becomes Stop while the Brain works (the work so far is kept, and Continue picks it up). New chat clears the saved chat.
+- **Cost per run:** the planner sees the 140 most relevant techniques and the 30 closest library prompts; the drafter sees the last 3 turns and only the newest deliverable in full. Fast mode merges Understand and Envision into one call.
+- **Security:** a Content-Security-Policy and related headers are set in `vercel.json`. The server relay only answers requests from this site's own pages.
+- **Evals:** `tools/evals/golden.json` holds 15 representative tasks; `tools/evals/run_evals.py` runs them through the live site with a real key (`GEMINI_KEY=... python3 tools/evals/run_evals.py --url https://prompter-pro-ahamease.vercel.app`) and grades each prompt with deterministic checks. Results land in `tools/evals/results/`.
